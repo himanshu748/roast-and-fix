@@ -1,0 +1,175 @@
+"use node";
+
+import { v } from "convex/values";
+import { internalAction } from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { initSentry } from "../server/sentry";
+import { RoastSandbox, WORKDIR } from "../server/sandbox";
+import { roastRepo } from "../server/agent";
+import { speakHindi } from "../server/tts";
+import {
+  createChange,
+  entireConfigured,
+  entireRepo,
+  entireToken,
+  gitAuthEnv,
+  mergeability,
+} from "../server/entire";
+
+const CHECKS = `set +e
+echo "== languages"; git ls-files | sed -n 's/.*\\.//p' | sort | uniq -c | sort -rn | head -8
+if [ -f package.json ]; then echo "== npm"; timeout 150 npm install --ignore-scripts --no-audit --no-fund >/tmp/i.log 2>&1; echo "install exit $?"; timeout 90 npm test --silent 2>&1 | tail -25; fi
+if [ -f requirements.txt ] || [ -f pyproject.toml ]; then echo "== python"; timeout 60 python3 -m pyflakes . 2>&1 | head -25 || true; fi
+echo "== todo count"; git grep -I -c -E 'TODO|FIXME|HACK' | head -10`;
+
+export const run = internalAction({
+  args: { roastId: v.id("roasts") },
+  handler: async (ctx, { roastId }) => {
+    const Sentry = initSentry();
+    const say = (step: string, status?: "running" | "reviewing" | "done" | "failed", error?: string) =>
+      ctx.runMutation(internal.roasts.progress, { id: roastId, step, status, error });
+
+    const roast = await ctx.runQuery(internal.roasts.getInternal, { id: roastId });
+    if (!roast) return;
+
+    let box: RoastSandbox | undefined;
+    await Sentry.startSpan(
+      { op: "function", name: "roast pipeline", forceTransaction: true, attributes: { "roast.repo": roast.repoUrl } },
+      async () => {
+        try {
+          await say("Spinning up a Daytona sandbox", "running");
+          box = await RoastSandbox.create(roastId);
+
+          await say("Cloning the repo");
+          const clone = await box.sh(`git clone --depth 1 '${roast.repoUrl}.git' ${WORKDIR}`, { cwd: "/home/daytona", timeout: 120 });
+          if (clone.code !== 0) throw new Error(`Clone failed. Is the repo public? ${clone.out.slice(-300)}`);
+
+          await say("Running the repo's own checks");
+          const checks = await box.sh(CHECKS, { timeout: 300 });
+
+          await say("The agent is reading your code");
+          const { result, usage, model } = await roastRepo(box, roast.repoUrl, checks.out);
+
+          let fixDiff: string | undefined;
+          if (result.fix?.path && !result.fix.path.includes("..")) {
+            await box.write(result.fix.path, result.fix.new_content);
+            fixDiff = (await box.sh(`git diff --no-color -- '${result.fix.path.replace(/'/g, "")}' | head -200`)).out;
+          }
+          await ctx.runMutation(internal.roasts.saveRoast, {
+            id: roastId,
+            verdict: String(result.verdict).slice(0, 80),
+            score: Math.max(0, Math.min(100, Math.round(Number(result.score) || 0))),
+            roastText: String(result.roast_english).slice(0, 2000),
+            roastHindi: String(result.roast_hindi).slice(0, 1200),
+            issues: (result.issues ?? []).slice(0, 8).map((i) => ({
+              title: String(i.title).slice(0, 200),
+              severity: String(i.severity ?? "low"),
+              file: i.file ? String(i.file).slice(0, 200) : undefined,
+            })),
+            fixPath: result.fix?.path,
+            fixExplanation: result.fix?.explanation?.slice(0, 1000),
+            fixDiff,
+            tokens: usage,
+            model,
+          });
+
+          await say("Recording the roast in Hindi");
+          try {
+            const wav = await speakHindi(String(result.roast_hindi).slice(0, 1200));
+            const audioId = await ctx.storage.store(new Blob([wav], { type: "audio/wav" }));
+            await ctx.runMutation(internal.roasts.saveAudio, { id: roastId, audioId });
+          } catch (e) {
+            Sentry.captureException(e);
+            await say("Voice failed, the text roast still stands");
+          }
+
+          if (!fixDiff || !entireConfigured()) {
+            await say(fixDiff ? "Roast ready. Entire isn't configured, so no Trail" : "Roast ready. No safe fix this time", "done");
+            return;
+          }
+
+          await say("Shipping the fix to Entire as a Trail");
+          const token = await entireToken();
+          const repo = await entireRepo(token);
+          const base = `roast/${roastId}/base`;
+          const branch = `roast/${roastId}/fix`;
+          const fixPath = result.fix!.path.replace(/'/g, "");
+          const push = await box.sh(
+            [
+              "set -e",
+              "git config --global user.name 'Roast and Fix'",
+              "git config --global user.email 'bot@roast-and-fix.dev'",
+              `mkdir -p /tmp/fix && cp '${fixPath}' /tmp/fix/file`,
+              `if git ls-files --error-unmatch '${fixPath}' >/dev/null 2>&1; then git checkout -- '${fixPath}'; else rm -f '${fixPath}'; fi`,
+              "git ls-files -z > /tmp/fix/tracked",
+              "rm -rf .git && git init -q -b main",
+              "git add --pathspec-from-file=/tmp/fix/tracked --pathspec-file-nul",
+              "git commit -q -m 'Snapshot of the roasted repo'",
+              `git push -q '${repo.cloneUrl}' HEAD:refs/heads/${base}`,
+              "git checkout -q -b fix",
+              `mkdir -p "$(dirname '${fixPath}')" && cp /tmp/fix/file '${fixPath}'`,
+              `git add -f -- '${fixPath}'`,
+              "git commit -q -m 'Roast and Fix: one small fix'",
+              `git push -q '${repo.cloneUrl}' HEAD:refs/heads/${branch}`,
+            ].join("\n"),
+            { env: gitAuthEnv(repo, token), timeout: 180 },
+          );
+          if (push.code !== 0) throw new Error(`Push to Entire failed: ${push.out.slice(-400)}`);
+
+          const change = await createChange(repo, token, {
+            title: `Roast and Fix: ${result.verdict}`.slice(0, 120),
+            base,
+            branch,
+          });
+          await ctx.runMutation(internal.roasts.saveTrail, {
+            id: roastId,
+            trailNumber: change.number,
+            trailUrl: change.url,
+          });
+          await say("Entire's review agents are scoring the fix", "reviewing");
+          if (change.number) {
+            await ctx.scheduler.runAfter(30_000, internal.pipeline.pollTrail, { roastId, attempt: 0 });
+          } else {
+            await say("Trail opened on Entire", "done");
+          }
+        } catch (e) {
+          Sentry.captureException(e);
+          await say("Something broke", "failed", (e as Error).message.slice(0, 500));
+        } finally {
+          await box?.dispose();
+        }
+      },
+    );
+    await Sentry.flush(5000);
+  },
+});
+
+export const pollTrail = internalAction({
+  args: { roastId: v.id("roasts"), attempt: v.number() },
+  handler: async (ctx, { roastId, attempt }) => {
+    const Sentry = initSentry();
+    const roast = await ctx.runQuery(internal.roasts.getInternal, { id: roastId as Id<"roasts"> });
+    if (!roast?.trailNumber) return;
+    try {
+      const token = await entireToken();
+      const repo = await entireRepo(token);
+      const { mergeable, gates } = await mergeability(repo, token, roast.trailNumber);
+      await ctx.runMutation(internal.roasts.saveTrail, { id: roastId, mergeable, gates });
+      const settled = gates.length > 0 && gates.every((g) => !["pending", "running", "queued"].includes(g.status));
+      if (mergeable || settled || attempt >= 20) {
+        await ctx.runMutation(internal.roasts.progress, {
+          id: roastId,
+          step: mergeable ? "Review agents passed it. Auto-merge is on" : "Review agents have spoken",
+          status: "done",
+        });
+      } else {
+        await ctx.scheduler.runAfter(30_000, internal.pipeline.pollTrail, { roastId, attempt: attempt + 1 });
+      }
+    } catch (e) {
+      Sentry.captureException(e);
+      if (attempt < 20) await ctx.scheduler.runAfter(60_000, internal.pipeline.pollTrail, { roastId, attempt: attempt + 1 });
+    }
+    await Sentry.flush(3000);
+  },
+});
