@@ -8,7 +8,7 @@ export type RoastResult = {
   verdict: string;
   score: number;
   roast_english: string;
-  roast_hindi: string;
+  roast_hindi?: string;
   issues: { title: string; severity: string; file?: string }[];
   fix: { path: string; explanation: string; new_content: string } | null;
 };
@@ -18,8 +18,10 @@ const SYSTEM = `You are the Roast and Fix agent. A developer pasted a public Git
 2. Roast it like a friendly Indian stand-up comic: funny, specific to THIS code, never mean about the person, no slurs, no profanity.
 3. Pick exactly ONE small, safe, real improvement you can make by rewriting a single text file (a bug, a missing null check, a broken README command, a typo in docs, a missing .gitignore entry). Read the whole file first.
 4. Call submit_roast once. new_content must be the COMPLETE new file content, not a diff. Keep the rest of the file byte-for-byte the same.
-roast_english: 4-6 punchy sentences. roast_hindi: the same roast in natural spoken Hindi written in Devanagari, under 600 characters, so a Hindi voice can read it aloud.
+roast_english: 4-6 punchy sentences, under 600 characters, so a voice can read it aloud.
 score: 0-100 for code health. verdict: a 3-6 word headline.`;
+
+const HINDI = `\nAlso fill roast_hindi: the same roast in natural spoken Hindi written in Devanagari, under 600 characters.`;
 
 const TOOLS = [
   {
@@ -69,7 +71,7 @@ const TOOLS = [
           required: ["path", "explanation", "new_content"],
         },
       },
-      required: ["verdict", "score", "roast_english", "roast_hindi", "issues", "fix"],
+      required: ["verdict", "score", "roast_english", "issues", "fix"],
     },
   },
 ];
@@ -78,7 +80,7 @@ type Part = { text?: string; functionCall?: { name: string; args: any }; functio
 type Content = { role: "user" | "model"; parts: Part[] };
 
 /** Picks a free-tier Flash model unless GEMINI_MODEL says otherwise. */
-async function pickModel(key: string): Promise<string> {
+export async function pickModel(key: string): Promise<string> {
   if (process.env.GEMINI_MODEL) return process.env.GEMINI_MODEL;
   const res = await fetch(`${API}/models?pageSize=200&key=${key}`);
   if (!res.ok) throw new Error(`Gemini list models ${res.status}`);
@@ -124,7 +126,8 @@ async function runTool(box: RoastSandbox, name: string, args: any): Promise<stri
  * Agent Tracing conventions: one gen_ai.invoke_agent span, a gen_ai.chat child
  * per model call and a gen_ai.execute_tool sibling per tool call.
  */
-export async function roastRepo(box: RoastSandbox, repoUrl: string, checks: string) {
+export async function roastRepo(box: RoastSandbox, repoUrl: string, checks: string, lang: "en" | "hi" = "en") {
+  const system = lang === "hi" ? SYSTEM + HINDI : SYSTEM;
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
   const model = await pickModel(key);
@@ -160,7 +163,7 @@ export async function roastRepo(box: RoastSandbox, repoUrl: string, checks: stri
               "gen_ai.request.model": model,
               "gen_ai.provider.name": "gcp.gemini",
               "gen_ai.agent.name": AGENT,
-              "gen_ai.system_instructions": SYSTEM,
+              "gen_ai.system_instructions": system,
               "gen_ai.tool.definitions": JSON.stringify(TOOLS.map((t) => ({ name: t.name, description: t.description }))),
             },
           },
@@ -169,7 +172,7 @@ export async function roastRepo(box: RoastSandbox, repoUrl: string, checks: stri
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                systemInstruction: { parts: [{ text: SYSTEM }] },
+                systemInstruction: { parts: [{ text: system }] },
                 contents,
                 tools: [{ functionDeclarations: TOOLS }],
                 toolConfig: {

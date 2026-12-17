@@ -1,6 +1,6 @@
 # Roast and Fix
 
-Paste a public GitHub repo. An agent clones it into a fresh Daytona sandbox, runs its checks, roasts it like an Indian stand-up comic (in English and in Hindi), makes one small safe fix, reads the roast aloud in Hindi, and ships the fix to Entire as a Change that Entire's review agents score before auto-merge. Everything streams live through Convex.
+Paste a public GitHub repo. An agent clones it into a fresh Daytona sandbox, runs its checks, roasts it, makes one small safe fix, designs a report that streams in as live OpenUI, reads the roast out loud (English by default, Hindi on a toggle) and ships the fix to Entire as a Change that Entire's review agents score before auto-merge. Everything streams live through Convex.
 
 Live: https://roast-and-fix-tau.vercel.app
 
@@ -10,9 +10,10 @@ Live: https://roast-and-fix-tau.vercel.app
 2. **Start a roast** (`convex/roasts.ts`). The mutation checks the URL, limits each user to 2 running roasts and schedules the pipeline.
 3. **Daytona sandbox** (`server/sandbox.ts`, Daytona SDK v2). Shallow clone, language census, `npm install --ignore-scripts` + `npm test`, pyflakes, TODO count. The sandbox is deleted when the run ends.
 4. **Agent** (`server/agent.ts`). A Gemini model with four tools (`list_files`, `read_file`, `grep`, `submit_roast`) reads the code, writes the roast and returns one single-file fix.
-5. **Voice** (`server/tts.ts`). AssemblyAI TTS-1.1 reads the Hindi roast with the `aai-shubham` voice. The WAV goes into Convex file storage.
-6. **Entire** (`server/entire.ts`). The sandbox pushes a snapshot branch and a fix branch to an Entire-native repo, opens a Change with auto-merge on, and Convex polls its mergeability while Entire's free Code review and Slop review agents run.
-7. **Sentry Agent Tracing**. Every run is one `gen_ai.invoke_agent` span with `gen_ai.chat` spans (model, input and output tokens) and `gen_ai.execute_tool` spans, plus spans for Daytona, TTS and Entire calls.
+5. **Report** (`server/report.ts`, `src/openui/library.tsx`). A second model call writes the report in OpenUI Lang using a small Roast and Fix component library (Verdict, Roast, StatRow, IssueList, Fix, Callout, Tags). It streams into Convex and the browser renders it with OpenUI's `Renderer` while it is still being written, so each repo gets the screen that fits it. The system prompt is generated from the library by `scripts/gen-openui-prompt.tsx`.
+6. **Voice** (`server/tts.ts`). AssemblyAI TTS-1.1 reads the roast: `aai-montgomery` in English, `aai-shubham` in Hindi. The WAV goes into Convex file storage.
+7. **Entire** (`server/entire.ts`). The sandbox pushes a snapshot branch and a fix branch to an Entire-native repo, opens a Change with auto-merge on, and Convex polls its mergeability while Entire's free Code review and Slop review agents run.
+8. **Sentry Agent Tracing**. Every run is one `gen_ai.invoke_agent` span with `gen_ai.chat` spans (model, input and output tokens) and `gen_ai.execute_tool` spans, plus spans for Daytona, TTS and Entire calls.
 
 ## Stack
 
@@ -20,9 +21,10 @@ Live: https://roast-and-fix-tau.vercel.app
 | --- | --- |
 | Convex | Database, realtime UI, scheduler, file storage, Node actions |
 | Daytona | Throwaway sandbox per roast (SDK v2) |
-| AssemblyAI | TTS-1.1 Hindi voice |
+| AssemblyAI | TTS-1.1 voices in English and Hindi |
 | Entire | Native repo, Changes, free review agents, auto-merge |
 | WorkOS | AuthKit sign-in |
+| OpenUI | The report is generated UI, rendered with `@openuidev/react-lang` |
 | Sentry | Agent tracing and error monitoring, browser and server |
 
 ## Run it yourself

@@ -1,13 +1,18 @@
 import { Sentry } from "./sentry";
 
 /** AssemblyAI TTS-1.1 (Dec 9 2026): 25 languages incl. Hindi, watermark on every clip. */
-export async function speakHindi(text: string): Promise<ArrayBuffer> {
+const VOICES = {
+  en: { voice_id: "aai-montgomery", language: "english" }, // deep, raspy, unhurried: good roast delivery
+  hi: { voice_id: "aai-shubham", language: "hindi" },
+} as const;
+
+export async function speak(text: string, lang: "en" | "hi"): Promise<ArrayBuffer> {
   const key = process.env.ASSEMBLYAI_API_KEY;
   if (!key) throw new Error("ASSEMBLYAI_API_KEY is not set");
   return Sentry.startSpan(
     {
       op: "http.client",
-      name: "assemblyai tts-1.1 hindi",
+      name: `assemblyai tts-1.1 ${lang}`,
       attributes: { "tts.model": "assemblyai-tts-1-1", "tts.chars": text.length },
     },
     async (span) => {
@@ -17,8 +22,7 @@ export async function speakHindi(text: string): Promise<ArrayBuffer> {
         body: JSON.stringify({
           text,
           model_id: "assemblyai-tts-1-1",
-          voice_id: "aai-shubham",
-          language: "hindi",
+          ...VOICES[lang],
           container: "wav",
           stream: false,
         }),

@@ -12,8 +12,8 @@ const GITHUB_REPO = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?
 const MAX_ACTIVE_PER_USER = 2;
 
 export const start = mutation({
-  args: { repoUrl: v.string() },
-  handler: async (ctx, { repoUrl }) => {
+  args: { repoUrl: v.string(), lang: v.optional(v.union(v.literal("en"), v.literal("hi"))) },
+  handler: async (ctx, { repoUrl, lang }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Sign in to roast a repo.");
     const url = repoUrl.trim().replace(/\.git$/, "").replace(/\/$/, "");
@@ -30,8 +30,10 @@ export const start = mutation({
     }
     const id = await ctx.db.insert("roasts", {
       userId: identity.subject,
-      userName: identity.name ?? identity.email ?? "anon builder",
+      // First name only: the feed is public, so never store or show an email.
+      userName: identity.givenName ?? identity.name?.split(" ")[0] ?? "A builder",
       repoUrl: url,
+      lang: lang ?? "en",
       status: "queued",
       step: "Queued",
       log: [{ at: Date.now(), msg: "Roast queued" }],
@@ -54,6 +56,7 @@ export const list = query({
       step: r.step,
       verdict: r.verdict,
       score: r.score,
+      lang: r.lang,
       mergeable: r.mergeable,
     }));
   },
@@ -107,7 +110,7 @@ export const saveRoast = internalMutation({
     verdict: v.string(),
     score: v.number(),
     roastText: v.string(),
-    roastHindi: v.string(),
+    roastHindi: v.optional(v.string()),
     issues: v.array(issue),
     fixPath: v.optional(v.string()),
     fixExplanation: v.optional(v.string()),
@@ -117,6 +120,13 @@ export const saveRoast = internalMutation({
   },
   handler: async (ctx, { id, ...rest }) => {
     await ctx.db.patch("roasts", id, rest);
+  },
+});
+
+export const saveReport = internalMutation({
+  args: { id: v.id("roasts"), report: v.string(), reportDone: v.boolean() },
+  handler: async (ctx, { id, report, reportDone }) => {
+    await ctx.db.patch("roasts", id, { report: report.slice(0, 20000), reportDone });
   },
 });
 

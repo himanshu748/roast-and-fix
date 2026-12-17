@@ -1,170 +1,311 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useAuth } from "@workos-inc/authkit-react";
+import { Renderer } from "@openuidev/react-lang";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
+import { roastLibrary, REPORT_EXAMPLE } from "./openui/library";
+import { Flame, GitHubIcon, ScoreRing, Section, StatusPill, repoName, timeAgo } from "./ui";
+import RoastView from "./RoastView";
+
+type Lang = "en" | "hi";
+const PENDING = "raf:pending";
+const SAMPLES = ["sindresorhus/is-odd", "expressjs/cors", "tj/commander.js"];
+
+const STEPS = [
+  ["Sandbox", "A fresh Daytona sandbox clones your repo and runs its own install, tests and lint. Nothing runs on our servers."],
+  ["Roast", "A Gemini agent reads the code with real tools, then writes a roast about this repo, not a template."],
+  ["Report", "The agent designs your report in OpenUI Lang. It streams in as live UI, a different screen for every repo."],
+  ["Voice", "AssemblyAI TTS-1.1 reads the roast out loud, in English or Hindi."],
+  ["Fix", "One small, safe fix goes to Entire as a Change. Entire's review agents score it, and it auto-merges if they pass it."],
+] as const;
 
 const STACK = [
-  ["Convex", "realtime state, scheduler, file storage"],
-  ["Daytona", "v2 sandbox runs the untrusted repo"],
-  ["Entire", "fix lands as a Trail, free review agents score it"],
-  ["AssemblyAI", "TTS-1.1 reads the roast in Hindi"],
-  ["Sentry", "agent tracing on every model and tool call"],
-  ["WorkOS", "AuthKit sign-in"],
-];
+  ["Convex", "Realtime database, scheduler, file storage and every live update on this page."],
+  ["Daytona", "A throwaway v2 sandbox per roast. Untrusted code never touches the app."],
+  ["Entire", "Native repo, Changes, free Code and Slop review agents, auto-merge."],
+  ["AssemblyAI", "TTS-1.1 voices: Montgomery in English, Shubham in Hindi."],
+  ["Sentry", "Agent tracing: every model call, tool call and token, plus errors."],
+  ["WorkOS", "AuthKit sign-in, verified by Convex as a JWT."],
+  ["OpenUI", "The report is generated UI: the agent answers with a screen, not a wall of text."],
+] as const;
+
+function useRoute(): [Id<"roasts"> | null, (id: Id<"roasts"> | null) => void] {
+  const read = () => (location.hash.match(/^#\/r\/(\w+)/)?.[1] as Id<"roasts"> | undefined) ?? null;
+  const [id, setId] = useState(read);
+  useEffect(() => {
+    const on = () => {
+      setId(read());
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return [id, (next) => (location.hash = next ? `#/r/${next}` : "#/")];
+}
 
 export default function App() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const { signIn, signOut, user } = useAuth();
-  const [url, setUrl] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Id<"roasts"> | null>(null);
-  const start = useMutation(api.roasts.start);
-  const list = useQuery(api.roasts.list) ?? [];
-
-  async function go(e: React.FormEvent) {
-    e.preventDefault();
-    setErr(null);
-    try {
-      setSelected(await start({ repoUrl: url }));
-      setUrl("");
-    } catch (e) {
-      setErr((e as Error).message.replace(/^.*Uncaught Error: /, "").split("\n")[0]);
-    }
-  }
+  const [route, go] = useRoute();
 
   return (
-    <main>
-      <header>
-        <h1>🔥 Roast and Fix</h1>
-        <p className="tag">Paste a GitHub repo. Get roasted out loud in Hindi. Get one real fix, reviewed by agents and merged on Entire.</p>
-        <div className="auth">
+    <div className="app">
+      <div className="glow" aria-hidden="true" />
+      <nav className="nav">
+        <a href="#/" className="brand" onClick={() => go(null)}>
+          <Flame /> Roast<span>&amp;</span>Fix
+        </a>
+        <div className="navlinks">
+          <a href="#how" onClick={(e) => jump(e, "how", go)}>How it works</a>
+          <a href="#live" onClick={(e) => jump(e, "live", go)}>Live</a>
+          <a href="#stack" onClick={(e) => jump(e, "stack", go)}>Stack</a>
+        </div>
+        <div className="navauth">
           {isLoading ? null : isAuthenticated ? (
             <>
-              <span>Hi {user?.firstName ?? user?.email}</span>
-              <button className="ghost" onClick={() => signOut()}>Sign out</button>
+              <span className="who">{user?.firstName ?? user?.email}</span>
+              <button className="btn ghost sm" onClick={() => signOut()}>Sign out</button>
             </>
           ) : (
-            <button onClick={() => signIn()}>Sign in to roast</button>
+            <button className="btn ghost sm" onClick={() => signIn()}>Sign in</button>
           )}
         </div>
-      </header>
+      </nav>
 
-      <form onSubmit={go} className="roastbox">
-        <input
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://github.com/owner/repo"
-          disabled={!isAuthenticated}
-        />
-        <button disabled={!isAuthenticated || !url}>Roast it</button>
-      </form>
-      {err && <p className="err">{err}</p>}
+      {route ? <RoastView id={route} onBack={() => go(null)} /> : <Landing onOpen={go} />}
 
-      <div className="grid">
-        <section className="feed">
-          <h2>Live roasts</h2>
-          {list.length === 0 && <p className="muted">No roasts yet. Be the first.</p>}
-          {list.map((r) => (
-            <button key={r._id} className={`row ${selected === r._id ? "on" : ""}`} onClick={() => setSelected(r._id)}>
-              <span className="repo">{r.repoUrl.replace("https://github.com/", "")}</span>
-              <span className={`pill ${r.status}`}>{r.status}</span>
-              <span className="muted small">{r.verdict ?? r.step}</span>
-            </button>
-          ))}
-        </section>
-        <section className="detail">{selected ? <Roast id={selected} /> : <Stack />}</section>
-      </div>
-    </main>
-  );
-}
-
-function Stack() {
-  return (
-    <div>
-      <h2>How it works</h2>
-      <ol className="how">
-        <li>A Daytona v2 sandbox clones the repo and runs its own checks.</li>
-        <li>A Gemini agent reads the code with tools, writes the roast and one small fix. Sentry traces every model and tool call.</li>
-        <li>AssemblyAI TTS-1.1 reads the roast in Hindi.</li>
-        <li>The fix is pushed to Entire as a Trail. Entire's free Code review and Slop agents score it, and auto-merge takes it when the gates pass.</li>
-      </ol>
-      <ul className="stack">
-        {STACK.map(([k, v]) => (
-          <li key={k}><b>{k}</b> {v}</li>
-        ))}
-      </ul>
+      <footer className="foot">
+        <div className="brand small"><Flame size={16} /> Roast<span>&amp;</span>Fix</div>
+        <p>Built for Convex Build Break, Week 1. Roasts are jokes about code, never about people.</p>
+        <a href="https://github.com/himanshu748/roast-and-fix" target="_blank" rel="noreferrer"><GitHubIcon /> Source</a>
+      </footer>
     </div>
   );
 }
 
-function Roast({ id }: { id: Id<"roasts"> }) {
-  const r = useQuery(api.roasts.get, { id });
-  if (r === undefined) return <p className="muted">Loading…</p>;
-  if (r === null) return <p className="muted">Roast not found.</p>;
+function jump(e: React.MouseEvent, id: string, go: (r: null) => void) {
+  e.preventDefault();
+  if (location.hash.startsWith("#/r/")) go(null);
+  setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }), 30);
+}
+
+function Landing({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
+  const list = useQuery(api.roasts.list);
   return (
-    <div>
-      <h2>{r.repoUrl.replace("https://github.com/", "")}</h2>
-      <p className={`pill ${r.status}`}>{r.step}</p>
-      {r.error && <p className="err">{r.error}</p>}
-      {r.verdict && (
-        <div className="verdict">
-          <span className="score">{r.score}</span>
-          <div>
-            <h3>{r.verdict}</h3>
-            {r.model && (
-              <p className="muted small">
-                {r.model} · {r.tokens?.input ?? 0} in / {r.tokens?.output ?? 0} out tokens
-              </p>
-            )}
+    <main>
+      <Hero onOpen={onOpen} />
+      <Numbers list={list ?? []} />
+      <Section id="live" eyebrow="Live from the grill" title={<>Fresh roasts, <em>streaming in</em></>}>
+        <Feed list={list} onOpen={onOpen} />
+      </Section>
+      <Section id="how" eyebrow="How it works" title={<>Five steps. <em>One real fix.</em></>}>
+        <ol className="steps">
+          {STEPS.map(([t, d], i) => (
+            <li key={t}>
+              <span className="n">{String(i + 1).padStart(2, "0")}</span>
+              <h3>{t}</h3>
+              <p>{d}</p>
+            </li>
+          ))}
+        </ol>
+      </Section>
+      <Section id="stack" eyebrow="The stack" title={<>Seven partners, <em>each doing real work</em></>}>
+        <div className="stack">
+          {STACK.map(([k, v]) => (
+            <div key={k} className={k === "OpenUI" ? "tile wide" : "tile"}>
+              <b>{k}</b>
+              <p>{v}</p>
+            </div>
+          ))}
+        </div>
+      </Section>
+      <section className="cta">
+        <h2 className="h2">Got a repo you're secretly proud of?</h2>
+        <p>Let's see if it survives.</p>
+        <button className="btn fire lg" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
+          <Flame size={18} /> Roast mine
+        </button>
+      </section>
+    </main>
+  );
+}
+
+function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
+  const { isAuthenticated } = useConvexAuth();
+  const { signIn } = useAuth();
+  const start = useMutation(api.roasts.start);
+  const [url, setUrl] = useState("");
+  const [lang, setLang] = useState<Lang>("en");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Keep what they typed across the sign-in redirect.
+  useEffect(() => {
+    const saved = sessionStorage.getItem(PENDING);
+    if (saved) {
+      const p = JSON.parse(saved) as { url: string; lang: Lang };
+      setUrl(p.url);
+      setLang(p.lang);
+      sessionStorage.removeItem(PENDING);
+    }
+  }, []);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    const repoUrl = url.trim().startsWith("http") ? url.trim() : `https://github.com/${url.trim()}`;
+    if (!isAuthenticated) {
+      sessionStorage.setItem(PENDING, JSON.stringify({ url, lang }));
+      signIn();
+      return;
+    }
+    setBusy(true);
+    try {
+      onOpen(await start({ repoUrl, lang }));
+    } catch (e) {
+      setErr((e as Error).message.replace(/^.*Uncaught Error: /, "").split("\n")[0]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <header className="hero">
+      <div className="hero-copy">
+        <p className="badge"><i className="dot" /> Convex Build Break · Week 1</p>
+        <h1 className="h1">
+          Your repo.<br />
+          <span className="ember">Roasted.</span><br />
+          Then fixed.
+        </h1>
+        <p className="lede">
+          Paste a public GitHub repo. An agent runs it in a sandbox, roasts it out loud and ships one real fix that
+          review agents check before it merges.
+        </p>
+        <form className="omni" onSubmit={submit}>
+          <label className="field">
+            <GitHubIcon />
+            <input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="github.com/owner/repo"
+              aria-label="GitHub repo URL"
+              spellCheck={false}
+            />
+          </label>
+          <button className="btn fire" disabled={!url.trim() || busy}>
+            {busy ? "Lighting…" : isAuthenticated ? "Roast it" : "Sign in & roast"}
+          </button>
+        </form>
+        {err && <p className="err">{err}</p>}
+        <div className="opts">
+          <span>Roast me in</span>
+          <div className="seg" role="radiogroup" aria-label="Roast language">
+            <button type="button" role="radio" aria-checked={lang === "en"} className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>
+              English
+            </button>
+            <button type="button" role="radio" aria-checked={lang === "hi"} className={lang === "hi" ? "on deva" : "deva"} onClick={() => setLang("hi")}>
+              हिन्दी
+            </button>
           </div>
         </div>
-      )}
-      {r.audioUrl && <audio controls src={r.audioUrl} className="audio" />}
-      {r.roastText && <blockquote>{r.roastText}</blockquote>}
-      {r.roastHindi && <p className="hindi">{r.roastHindi}</p>}
-      {r.issues && r.issues.length > 0 && (
-        <>
-          <h3>What the agent found</h3>
-          <ul className="issues">
-            {r.issues.map((i, n) => (
-              <li key={n}><span className={`sev ${i.severity}`}>{i.severity}</span> {i.title} {i.file && <code>{i.file}</code>}</li>
-            ))}
-          </ul>
-        </>
-      )}
-      {r.fixDiff && (
-        <>
-          <h3>The fix: <code>{r.fixPath}</code></h3>
-          <p>{r.fixExplanation}</p>
-          <pre className="diff">{r.fixDiff}</pre>
-        </>
-      )}
-      {(r.trailNumber || r.trailUrl) && (
-        <div className="trail">
-          <h3>Entire Trail {r.trailNumber ? `#${r.trailNumber}` : ""}</h3>
-          {r.trailUrl && <a href={r.trailUrl} target="_blank" rel="noreferrer">Open on Entire</a>}
-          <p>{r.mergeable ? "✅ Gates passed, auto-merge is on" : "Review agents are working…"}</p>
-          <ul className="issues">
-            {(r.gates ?? []).map((g) => (
-              <li key={g.key}>
-                <b>{g.key}</b> {g.status}
-                {g.outcome ? ` · ${g.outcome}` : ""}
-                {typeof g.findings === "number" ? ` · ${g.findings} findings` : ""}
-                {g.rationale && <div className="muted small">{g.rationale}</div>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <details>
-        <summary>Pipeline log</summary>
-        <ul className="log">
-          {r.log.map((l, n) => (
-            <li key={n}><span className="muted">{new Date(l.at).toLocaleTimeString()}</span> {l.msg}</li>
+        <p className="samples">
+          Try{" "}
+          {SAMPLES.map((s) => (
+            <button key={s} type="button" className="chip" onClick={() => setUrl(`https://github.com/${s}`)}>
+              {s}
+            </button>
           ))}
-        </ul>
-      </details>
+        </p>
+      </div>
+      <DemoReport />
+    </header>
+  );
+}
+
+/** The landing demo is real OpenUI: a sample report streamed into the same Renderer the app uses. */
+function DemoReport() {
+  const [n, setN] = useState(0);
+  const reduce = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches, []);
+  useEffect(() => {
+    if (reduce) return setN(REPORT_EXAMPLE.length);
+    if (n >= REPORT_EXAMPLE.length) {
+      const t = setTimeout(() => setN(0), 6000);
+      return () => clearTimeout(t);
+    }
+    const t = setTimeout(() => setN((x) => Math.min(REPORT_EXAMPLE.length, x + 7)), 18);
+    return () => clearTimeout(t);
+  }, [n, reduce]);
+  const streaming = n < REPORT_EXAMPLE.length;
+  return (
+    <div className="demo" aria-label="Example roast report">
+      <div className="demo-bar">
+        <span /> <span /> <span />
+        <p>some-dev/weekend-project</p>
+        <em className={streaming ? "live" : ""}>{streaming ? "streaming" : "OpenUI"}</em>
+      </div>
+      <div className="demo-body">
+        <Renderer library={roastLibrary} response={REPORT_EXAMPLE.slice(0, n)} isStreaming={streaming} />
+      </div>
+    </div>
+  );
+}
+
+type Row = {
+  _id: Id<"roasts">;
+  _creationTime: number;
+  repoUrl: string;
+  userName: string;
+  status: string;
+  step: string;
+  verdict?: string;
+  score?: number;
+  lang?: string;
+  mergeable?: boolean;
+};
+
+function Numbers({ list }: { list: Row[] }) {
+  const served = list.filter((r) => r.status === "done");
+  const scored = list.filter((r) => typeof r.score === "number");
+  const avg = scored.length ? Math.round(scored.reduce((a, r) => a + (r.score ?? 0), 0) / scored.length) : null;
+  const items = [
+    [String(list.length), "repos on the grill"],
+    [String(served.length), "roasts served"],
+    [String(list.filter((r) => r.mergeable).length), "fixes passed review"],
+    [avg === null ? "–" : String(avg), "average health score"],
+  ];
+  return (
+    <div className="numbers">
+      {items.map(([v, l]) => (
+        <div key={l}>
+          <b>{v}</b>
+          <span>{l}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Feed({ list, onOpen }: { list: Row[] | undefined; onOpen: (id: Id<"roasts">) => void }) {
+  if (list === undefined) return <div className="feed">{[0, 1, 2].map((i) => <div key={i} className="card skel" />)}</div>;
+  if (!list.length) return <p className="empty">The grill is cold. Be the first to roast a repo.</p>;
+  return (
+    <div className="feed">
+      {list.map((r) => (
+        <button key={r._id} className="card" onClick={() => onOpen(r._id)}>
+          <div className="card-top">
+            <ScoreRing score={r.score} size={46} />
+            <StatusPill status={r.status} />
+          </div>
+          <b className="repo">{repoName(r.repoUrl)}</b>
+          <p className="verdict">{r.verdict ?? r.step}</p>
+          <span className="meta">
+            {r.userName.split(" ")[0]} · {timeAgo(r._creationTime)}
+            {r.lang === "hi" ? " · हिन्दी" : ""}
+          </span>
+        </button>
+      ))}
     </div>
   );
 }

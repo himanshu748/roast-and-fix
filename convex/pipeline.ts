@@ -7,7 +7,8 @@ import type { Id } from "./_generated/dataModel";
 import { initSentry } from "../server/sentry";
 import { RoastSandbox, WORKDIR } from "../server/sandbox";
 import { roastRepo } from "../server/agent";
-import { speakHindi } from "../server/tts";
+import { speak } from "../server/tts";
+import { streamReport } from "../server/report";
 import {
   createChange,
   entireConfigured,
@@ -49,7 +50,8 @@ export const run = internalAction({
           const checks = await box.sh(CHECKS, { timeout: 300 });
 
           await say("The agent is reading your code");
-          const { result, usage, model } = await roastRepo(box, roast.repoUrl, checks.out);
+          const lang = roast.lang ?? "en";
+          const { result, usage, model } = await roastRepo(box, roast.repoUrl, checks.out, lang);
 
           let fixDiff: string | undefined;
           if (result.fix?.path && !result.fix.path.includes("..")) {
@@ -61,7 +63,7 @@ export const run = internalAction({
             verdict: String(result.verdict).slice(0, 80),
             score: Math.max(0, Math.min(100, Math.round(Number(result.score) || 0))),
             roastText: String(result.roast_english).slice(0, 2000),
-            roastHindi: String(result.roast_hindi).slice(0, 1200),
+            roastHindi: result.roast_hindi ? String(result.roast_hindi).slice(0, 1200) : undefined,
             issues: (result.issues ?? []).slice(0, 8).map((i) => ({
               title: String(i.title).slice(0, 200),
               severity: String(i.severity ?? "low"),
@@ -74,9 +76,20 @@ export const run = internalAction({
             model,
           });
 
-          await say("Recording the roast in Hindi");
+          await say("Designing your report");
           try {
-            const wav = await speakHindi(String(result.roast_hindi).slice(0, 1200));
+            await streamReport({ repoUrl: roast.repoUrl, lang, roast: result, checks: checks.out }, (text) =>
+              ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: text, reportDone: false }),
+            ).then(({ text }) => ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: text, reportDone: true }));
+          } catch (e) {
+            Sentry.captureException(e);
+            await say("Report design failed, the plain roast still stands");
+          }
+
+          await say(lang === "hi" ? "Recording the roast in Hindi" : "Recording the roast");
+          try {
+            const spoken = lang === "hi" && result.roast_hindi ? result.roast_hindi : result.roast_english;
+            const wav = await speak(String(spoken).slice(0, 1200), lang);
             const audioId = await ctx.storage.store(new Blob([wav], { type: "audio/wav" }));
             await ctx.runMutation(internal.roasts.saveAudio, { id: roastId, audioId });
           } catch (e) {
