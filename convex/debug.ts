@@ -24,6 +24,7 @@ export const gemini = internalAction({
         out.push(`${model}: ${(e as Error).message} after ${Date.now() - t}ms`);
       }
     }
+    console.log(out.join("\n"));
     return out;
   },
 });
