@@ -134,7 +134,7 @@ function Landing({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
 
 function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
   const { isAuthenticated } = useConvexAuth();
-  const { signIn } = useAuth();
+  const { signIn, user } = useAuth();
   const start = useMutation(api.roasts.start);
   const [url, setUrl] = useState("");
   const [lang, setLang] = useState<Lang>("en");
@@ -162,7 +162,7 @@ function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
     }
     setBusy(true);
     try {
-      onOpen(await start({ repoUrl: url, lang }));
+      onOpen(await start({ repoUrl: url, lang, firstName: user?.firstName ?? undefined }));
     } catch (e) {
       setErr(e instanceof ConvexError ? String(e.data) : "Something went wrong on our side. Try again in a moment.");
     } finally {

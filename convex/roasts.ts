@@ -22,8 +22,12 @@ export function normalizeRepo(input: string): string | null {
 const MAX_ACTIVE_PER_USER = 2;
 
 export const start = mutation({
-  args: { repoUrl: v.string(), lang: v.optional(v.union(v.literal("en"), v.literal("hi"))) },
-  handler: async (ctx, { repoUrl, lang }) => {
+  args: {
+    repoUrl: v.string(),
+    lang: v.optional(v.union(v.literal("en"), v.literal("hi"))),
+    firstName: v.optional(v.string()),
+  },
+  handler: async (ctx, { repoUrl, lang, firstName }) => {
     const identity = await ctx.auth.getUserIdentity();
     // ConvexError, not Error: Convex hides plain Error messages in production as "Server Error".
     if (!identity) throw new ConvexError("Sign in to roast a repo.");
@@ -40,7 +44,8 @@ export const start = mutation({
     const id = await ctx.db.insert("roasts", {
       userId: identity.subject,
       // First name only: the feed is public, so never store or show an email.
-      userName: identity.givenName ?? identity.name?.split(" ")[0] ?? "Someone",
+      // WorkOS access tokens carry no name claim, so the client passes the first name it already shows.
+      userName: (identity.givenName ?? firstName ?? identity.name ?? "Someone").trim().split(/\s+/)[0].slice(0, 30) || "Someone",
       repoUrl: url,
       lang: lang ?? "en",
       status: "queued",

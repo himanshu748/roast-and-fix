@@ -1,8 +1,8 @@
 import { Sentry } from "./sentry";
 import type { RoastSandbox } from "./sandbox";
+import { gemini } from "./gemini";
 
 const AGENT = "Roast and Fix agent";
-const API = "https://generativelanguage.googleapis.com/v1beta";
 
 export type RoastResult = {
   verdict: string;
@@ -79,21 +79,6 @@ const TOOLS = [
 type Part = { text?: string; functionCall?: { name: string; args: any }; functionResponse?: any };
 type Content = { role: "user" | "model"; parts: Part[] };
 
-/** Picks a free-tier Flash model unless GEMINI_MODEL says otherwise. */
-export async function pickModel(key: string): Promise<string> {
-  if (process.env.GEMINI_MODEL) return process.env.GEMINI_MODEL;
-  const res = await fetch(`${API}/models?pageSize=200&key=${key}`);
-  if (!res.ok) throw new Error(`Gemini list models ${res.status}`);
-  const { models = [] } = (await res.json()) as { models?: { name: string; supportedGenerationMethods?: string[] }[] };
-  const usable = models
-    .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
-    .map((m) => m.name.replace(/^models\//, ""))
-    .filter((n) => /flash/i.test(n) && !/(image|tts|audio|live|embed|preview|exp)/i.test(n));
-  usable.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
-  if (!usable.length) throw new Error("No Gemini Flash model available for this key");
-  return usable[0];
-}
-
 async function runTool(box: RoastSandbox, name: string, args: any): Promise<string> {
   switch (name) {
     case "list_files": {
@@ -130,7 +115,7 @@ export async function roastRepo(box: RoastSandbox, repoUrl: string, checks: stri
   const system = lang === "hi" ? SYSTEM + HINDI : SYSTEM;
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
-  const model = await pickModel(key);
+  let model = process.env.GEMINI_MODEL ?? "gemini-flash";
   const usage = { input: 0, output: 0 };
   const contents: Content[] = [
     {
@@ -168,21 +153,20 @@ export async function roastRepo(box: RoastSandbox, repoUrl: string, checks: stri
             },
           },
           async (span) => {
-            const res = await fetch(`${API}/models/${model}:generateContent?key=${key}`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                systemInstruction: { parts: [{ text: system }] },
-                contents,
-                tools: [{ functionDeclarations: TOOLS }],
-                toolConfig: {
-                  functionCallingConfig: lastTurn
-                    ? { mode: "ANY", allowedFunctionNames: ["submit_roast"] }
-                    : { mode: "AUTO" },
-                },
-                generationConfig: { temperature: 0.8 },
-              }),
+            const call = await gemini(key, "generateContent", {
+              systemInstruction: { parts: [{ text: system }] },
+              contents,
+              tools: [{ functionDeclarations: TOOLS }],
+              toolConfig: {
+                functionCallingConfig: lastTurn
+                  ? { mode: "ANY", allowedFunctionNames: ["submit_roast"] }
+                  : { mode: "AUTO" },
+              },
+              generationConfig: { temperature: 0.8 },
             });
+            const res = call.res;
+            model = call.model;
+            span.setAttribute("gen_ai.request.model", model);
             if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
             const json = (await res.json()) as any;
             const inTok = json.usageMetadata?.promptTokenCount ?? 0;

@@ -1,8 +1,7 @@
 import { Sentry } from "./sentry";
-import { pickModel } from "./agent";
+import { gemini } from "./gemini";
 import { OPENUI_REPORT_PROMPT } from "./openuiPrompt";
 
-const API = "https://generativelanguage.googleapis.com/v1beta";
 
 /**
  * Second agent step: turn the finished roast into an OpenUI Lang report and
@@ -15,32 +14,27 @@ export async function streamReport(
 ): Promise<{ text: string; usage: { input: number; output: number } }> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
-  const model = await pickModel(key);
   const language = input.lang === "hi" ? "Hindi (Devanagari)" : "English";
   const user = `Language: ${language}\nRepo: ${input.repoUrl}\n\nRoast data (JSON):\n${JSON.stringify(input.roast).slice(0, 8000)}\n\nCheck output:\n${input.checks.slice(-3000)}`;
 
   return Sentry.startSpan(
     {
       op: "gen_ai.chat",
-      name: `chat ${model}`,
+      name: "chat report",
       attributes: {
         "gen_ai.operation.name": "chat",
-        "gen_ai.request.model": model,
         "gen_ai.provider.name": "gcp.gemini",
         "gen_ai.agent.name": "Roast and Fix report designer",
         "gen_ai.request.stream": true,
       },
     },
     async (span) => {
-      const res = await fetch(`${API}/models/${model}:streamGenerateContent?alt=sse&key=${key}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: OPENUI_REPORT_PROMPT }] },
-          contents: [{ role: "user", parts: [{ text: user }] }],
-          generationConfig: { temperature: 0.6 },
-        }),
+      const { res, model } = await gemini(key, "streamGenerateContent", {
+        systemInstruction: { parts: [{ text: OPENUI_REPORT_PROMPT }] },
+        contents: [{ role: "user", parts: [{ text: user }] }],
+        generationConfig: { temperature: 0.6 },
       });
+      span.setAttribute("gen_ai.request.model", model);
       if (!res.ok || !res.body) throw new Error(`Gemini stream ${res.status}: ${(await res.text()).slice(0, 300)}`);
 
       const reader = res.body.getReader();
