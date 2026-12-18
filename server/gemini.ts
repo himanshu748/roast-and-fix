@@ -28,28 +28,55 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * per model, so one exhausted (or zero-quota) model shouldn't sink the roast.
  * A short per-minute limit is waited out once before moving on.
  */
-export async function gemini(key: string, method: "generateContent" | "streamGenerateContent", body: unknown) {
+/** Thinking off or low: the roast needs speed, not deep reasoning. 2.5 takes a budget, 3.x a level. */
+function withThinking(model: string, body: any, on: boolean) {
+  if (!on) return body;
+  const thinkingConfig = /^gemini-2\./.test(model) ? { thinkingBudget: 0 } : { thinkingLevel: "low" };
+  return { ...body, generationConfig: { ...(body.generationConfig ?? {}), thinkingConfig } };
+}
+
+/**
+ * POSTs to Gemini, falling back to the next model on a 429, a 5xx or a timeout.
+ * Free-tier quotas are per model, so one exhausted, slow or zero-quota model
+ * shouldn't sink the roast. A short per-minute limit is waited out once first.
+ */
+export async function gemini(key: string, method: "generateContent" | "streamGenerateContent", body: any) {
   const list = await models(key);
   const order = sticky ? [sticky, ...list.filter((m) => m !== sticky)] : list;
   let last = "";
   for (const model of order) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    let thinking = true;
+    for (let attempt = 0; attempt < 3; attempt++) {
       const qs = method === "streamGenerateContent" ? "alt=sse&" : "";
-      const res = await fetch(`${API}/models/${model}:${method}?${qs}key=${key}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        // A stuck request would otherwise hold the whole roast until Convex's 10 minute action limit.
-        signal: AbortSignal.timeout(method === "streamGenerateContent" ? 120_000 : 60_000),
-      });
-      if (res.status !== 429 && res.status !== 503) {
+      let res: Response;
+      try {
+        res = await fetch(`${API}/models/${model}:${method}?${qs}key=${key}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(withThinking(model, body, thinking)),
+          // A stuck request would otherwise hold the whole roast until Convex's 10 minute action limit.
+          signal: AbortSignal.timeout(method === "streamGenerateContent" ? 120_000 : 75_000),
+        });
+      } catch (e) {
+        last = `${model}: ${(e as Error).message}`;
+        break; // timeout or network error: try the next model
+      }
+      if (res.status === 400 && thinking) {
+        const text = await res.text();
+        if (/thinking/i.test(text)) {
+          thinking = false; // this model rejects the thinking setting; resend without it
+          continue;
+        }
+        return { res: new Response(text, { status: 400 }), model };
+      }
+      if (res.status !== 429 && res.status < 500) {
         if (res.ok) sticky = model;
         return { res, model };
       }
       last = await res.text();
       const wait = Number(last.match(/"retryDelay":\s*"(\d+)s"/)?.[1] ?? NaN);
       const perDay = /PerDay|limit: 0\b/i.test(last);
-      if (attempt === 0 && !perDay && wait > 0 && wait <= 20) {
+      if (attempt === 0 && res.status === 429 && !perDay && wait > 0 && wait <= 20) {
         await sleep(wait * 1000 + 500);
         continue;
       }
@@ -57,5 +84,5 @@ export async function gemini(key: string, method: "generateContent" | "streamGen
     }
     if (sticky === model) sticky = undefined;
   }
-  throw new Error(`Gemini quota is used up on every free model right now. Try again in a few minutes. (${last.slice(0, 160)})`);
+  throw new Error(`Gemini is busy or out of free quota on every model right now. Try again in a few minutes. (${last.slice(0, 160)})`);
 }
