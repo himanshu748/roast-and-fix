@@ -27,7 +27,7 @@ export class RoastSandbox {
   }
 
   /** Runs a shell command and never throws on a non-zero exit. */
-  async sh(cmd: string, opts: { cwd?: string; env?: Record<string, string>; timeout?: number } = {}) {
+  async sh(cmd: string, opts: { cwd?: string; env?: Record<string, string>; timeout?: number; max?: number } = {}) {
     return Sentry.startSpan({ op: "daytona.exec", name: cmd.split("\n")[0].slice(0, 80) }, async (span) => {
       const res = await this.sandbox.exec(cmd, {
         cwd: opts.cwd ?? WORKDIR,
@@ -36,7 +36,7 @@ export class RoastSandbox {
         timeoutSeconds: (opts.timeout ?? 120) + 15,
       });
       span.setAttribute("process.exit_code", res.exitCode ?? -1);
-      return { code: res.exitCode ?? -1, out: (res.output ?? "").slice(-6000) };
+      return { code: res.exitCode ?? -1, out: (res.output ?? "").slice(-(opts.max ?? 6000)) };
     });
   }
 

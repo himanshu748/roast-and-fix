@@ -14,7 +14,7 @@ export type RoastResult = {
 };
 
 const SYSTEM = `You are the Roast and Fix agent. A developer pasted a public GitHub repo.
-1. Explore it with the tools (start with list_files, read the README and the main source files, look at the check output you were given).
+1. You already have the file list, the README, the manifest, the main source file and the check output below. Read at most two more files with the tools, and only if you need them.
 2. Roast it like a friendly Indian stand-up comic: funny, specific to THIS code, never mean about the person, no slurs, no profanity.
 3. Pick exactly ONE small, safe, real improvement you can make by rewriting a single text file (a bug, a missing null check, a broken README command, a typo in docs, a missing .gitignore entry). Read the whole file first.
 4. Call submit_roast once. new_content must be the COMPLETE new file content, not a diff. Keep the rest of the file byte-for-byte the same.
@@ -126,6 +126,7 @@ export async function roastRepo(
   box: RoastSandbox,
   repoUrl: string,
   checks: string,
+  context: string,
   lang: "en" | "hi" = "en",
   onStep: (msg: string) => Promise<unknown> = async () => {},
 ) {
@@ -137,7 +138,11 @@ export async function roastRepo(
   const contents: Content[] = [
     {
       role: "user",
-      parts: [{ text: `Repo: ${repoUrl}\n\nOutput of the checks I ran in the sandbox:\n${checks.slice(-5000)}` }],
+      parts: [
+        {
+          text: `Repo: ${repoUrl}\n\nWhat I read from the repo:\n${context.slice(0, 24000)}\n\nOutput of the checks I ran in the sandbox:\n${checks.slice(-4000)}`,
+        },
+      ],
     },
   ];
 
@@ -154,9 +159,13 @@ export async function roastRepo(
       },
     },
     async (agentSpan) => {
-      for (let turn = 0; turn < 10; turn++) {
-        const lastTurn = turn === 9;
-        if (turn > 0) await onStep(turn === 1 ? "The agent is thinking about what it found" : `The agent is still digging (turn ${turn + 1})`);
+      // The free Gemini tier can take a minute or more per call, and the whole roast has to fit
+      // in one Convex action, so the agent gets a few turns and a time budget, then must submit.
+      const started = Date.now();
+      const MAX_TURNS = 4;
+      for (let turn = 0; turn < MAX_TURNS; turn++) {
+        const lastTurn = turn === MAX_TURNS - 1 || Date.now() - started > 4 * 60_000;
+        if (turn > 0) await onStep(lastTurn ? "The agent is writing the roast" : "The agent is thinking about what it found");
         const data = await Sentry.startSpan(
           {
             op: "gen_ai.chat",

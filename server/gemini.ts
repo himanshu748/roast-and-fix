@@ -65,7 +65,7 @@ export async function gemini(
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(withThinking(model, body, thinking)),
           // A stuck request would otherwise hold the whole roast until Convex's 10 minute action limit.
-          signal: AbortSignal.timeout(method === "streamGenerateContent" ? 120_000 : 60_000),
+          signal: AbortSignal.timeout(method === "streamGenerateContent" ? 150_000 : 150_000),
         });
       } catch (e) {
         last = `${model}: ${(e as Error).message}`;

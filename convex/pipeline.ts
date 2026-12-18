@@ -24,6 +24,14 @@ if [ -f package.json ]; then echo "== npm"; timeout 150 npm install --ignore-scr
 if [ -f requirements.txt ] || [ -f pyproject.toml ]; then echo "== python"; timeout 60 python3 -m pyflakes . 2>&1 | head -25 || true; fi
 echo "== todo count"; git grep -I -c -E 'TODO|FIXME|HACK' | head -10`;
 
+/** Hands the agent the files it would read first anyway, so it needs fewer slow model turns. */
+const CONTEXT = `set +e
+echo "== files"; git ls-files | head -200
+for f in README.md readme.md README.rst README; do if [ -f "$f" ]; then echo "== $f"; head -c 6000 "$f"; echo; break; fi; done
+for f in package.json pyproject.toml requirements.txt Cargo.toml go.mod; do if [ -f "$f" ]; then echo "== $f"; head -c 2500 "$f"; echo; fi; done
+main=$(sed -n 's/^ *"main": *"\\([^"]*\\)".*/\\1/p' package.json 2>/dev/null | head -1)
+for f in $main index.js index.ts src/index.ts src/index.js lib/index.js main.py app.py src/main.py main.go src/main.rs; do if [ -f "$f" ]; then echo "== $f"; head -c 9000 "$f"; echo; break; fi; done`;
+
 export const run = internalAction({
   args: { roastId: v.id("roasts") },
   handler: async (ctx, { roastId }) => {
@@ -58,7 +66,8 @@ export const run = internalAction({
 
           await say("The agent is reading your code");
           const lang = roast.lang ?? "en";
-          const { result, usage, model } = await roastRepo(box, roast.repoUrl, checks.out, lang, (msg) => say(msg));
+          const context = (await box.sh(CONTEXT, { timeout: 60, max: 30000 })).out;
+          const { result, usage, model } = await roastRepo(box, roast.repoUrl, checks.out, context, lang, (msg) => say(msg));
 
           let fixDiff: string | undefined;
           if (result.fix?.path && !result.fix.path.includes("..")) {
@@ -83,26 +92,14 @@ export const run = internalAction({
             model,
           });
 
-          await say("Designing your report");
-          try {
-            await streamReport({ repoUrl: roast.repoUrl, lang, roast: result, checks: checks.out }, (text) =>
-              ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: text, reportDone: false }),
-            ).then(({ text }) => ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: text, reportDone: true }));
-          } catch (e) {
-            Sentry.captureException(e);
-            await say("Report design failed, the plain roast still stands");
-          }
-
-          await say(lang === "hi" ? "Recording the roast in Hindi" : "Recording the roast");
-          try {
-            const spoken = lang === "hi" && result.roast_hindi ? result.roast_hindi : result.roast_english;
-            const wav = await speak(String(spoken).slice(0, 1200), lang);
-            const audioId = await ctx.storage.store(new Blob([wav], { type: "audio/wav" }));
-            await ctx.runMutation(internal.roasts.saveAudio, { id: roastId, audioId });
-          } catch (e) {
-            Sentry.captureException(e);
-            await say("Voice failed, the text roast still stands");
-          }
+          // The report and the voice get their own action, so a slow model can't push the
+          // whole roast past Convex's 10 minute action limit. They run while the fix ships.
+          await ctx.scheduler.runAfter(0, internal.pipeline.finish, {
+            roastId,
+            lang,
+            roast: { ...result, fix: result.fix ? { path: result.fix.path, explanation: result.fix.explanation } : null },
+            checks: checks.out.slice(-3000),
+          });
 
           if (!fixDiff || !entireConfigured()) {
             await say(fixDiff ? "Roast ready. Entire isn't configured, so no Trail" : "Roast ready. No safe fix this time", "done");
@@ -161,6 +158,39 @@ export const run = internalAction({
         }
       },
     );
+    await Sentry.flush(5000);
+  },
+});
+
+export const finish = internalAction({
+  args: { roastId: v.id("roasts"), lang: v.union(v.literal("en"), v.literal("hi")), roast: v.any(), checks: v.string() },
+  handler: async (ctx, { roastId, lang, roast: result, checks }) => {
+    const Sentry = initSentry();
+    const roast = await ctx.runQuery(internal.roasts.getInternal, { id: roastId });
+    if (!roast) return;
+    const say = (step: string) => ctx.runMutation(internal.roasts.progress, { id: roastId, step });
+    await Sentry.startSpan({ op: "function", name: "roast report and voice", forceTransaction: true }, async () => {
+      try {
+        await say("Designing your report");
+        await streamReport({ repoUrl: roast.repoUrl, lang, roast: result, checks }, (text) =>
+          ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: text, reportDone: false }),
+        ).then(({ text }) => ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: text, reportDone: true }));
+      } catch (e) {
+        Sentry.captureException(e);
+        await ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: "", reportDone: true });
+        await say("Report design failed, the plain roast still stands");
+      }
+      try {
+        await say(lang === "hi" ? "Recording the roast in Hindi" : "Recording the roast");
+        const spoken = lang === "hi" && result.roast_hindi ? result.roast_hindi : result.roast_english;
+        const wav = await speak(String(spoken).slice(0, 1200), lang);
+        const audioId = await ctx.storage.store(new Blob([wav], { type: "audio/wav" }));
+        await ctx.runMutation(internal.roasts.saveAudio, { id: roastId, audioId });
+      } catch (e) {
+        Sentry.captureException(e);
+        await say("Voice failed, the text roast still stands");
+      }
+    });
     await Sentry.flush(5000);
   },
 });

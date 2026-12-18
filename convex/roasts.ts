@@ -61,7 +61,8 @@ export const start = mutation({
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    const rows = await ctx.db.query("roasts").order("desc").take(30);
+    // Failed runs stay reachable by link but don't clutter the public feed.
+    const rows = (await ctx.db.query("roasts").order("desc").take(60)).filter((r) => r.status !== "failed").slice(0, 30);
     return rows.map((r) => ({
       _id: r._id,
       _creationTime: r._creationTime,
