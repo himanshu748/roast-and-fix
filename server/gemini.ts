@@ -19,7 +19,7 @@ async function models(key: string): Promise<string[]> {
     .filter((n) => /flash/i.test(n) && !/(image|tts|audio|live|embed|exp|thinking)/i.test(n));
   // Measured on the free tier (Dec 18): the "-latest" aliases answer in seconds, while the
   // newest numbered previews either have no free quota or think for minutes per call.
-  const preferred = [/^gemini-flash-latest$/, /^gemini-2\.5-flash$/, /^gemini-flash-lite-latest$/, /^gemini-2\.5-flash-lite$/];
+  const preferred = [/^gemini-flash-latest$/, /^gemini-flash-lite-latest$/, /^gemini-3\.5-flash-lite$/, /^gemini-3\.6-flash$/];
   const rank = (n: string) => {
     const i = preferred.findIndex((r) => r.test(n));
     return i >= 0 ? i : 10 + (/lite/i.test(n) ? 1 : 0) + (/preview|omni/i.test(n) ? 2 : 0);
@@ -69,6 +69,7 @@ export async function gemini(
         });
       } catch (e) {
         last = `${model}: ${(e as Error).message}`;
+        if (sticky === model) sticky = undefined;
         console.warn("gemini", last);
         await note(`${model} is slow right now, switching models`);
         break; // timeout or network error: try the next model
@@ -80,6 +81,13 @@ export async function gemini(
           continue;
         }
         return { res: new Response(text, { status: 400 }), model };
+      }
+      if (res.status === 404 || res.status === 403) {
+        // Retired or not offered to this key: never ask it again.
+        last = await res.text();
+        console.warn("gemini", model, res.status, last.slice(0, 200));
+        dead.add(model);
+        break;
       }
       if (res.status !== 429 && res.status < 500) {
         if (res.ok) sticky = model;
