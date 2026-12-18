@@ -43,8 +43,15 @@ export const run = internalAction({
           box = await RoastSandbox.create(roastId);
 
           await say("Cloning the repo");
-          const clone = await box.sh(`mkdir -p /tmp/roast && git clone --depth 1 '${roast.repoUrl}.git' ${WORKDIR}`, { cwd: "/", timeout: 120 });
-          if (clone.code !== 0) throw new Error(`Clone failed. Is the repo public? ${clone.out.slice(-300)}`);
+          const clone = await box.sh(`mkdir -p /tmp/roast && git clone --depth 1 '${roast.repoUrl}.git' ${WORKDIR}`, {
+            cwd: "/",
+            env: { GIT_TERMINAL_PROMPT: "0" }, // fail fast instead of asking for a password
+            timeout: 120,
+          });
+          if (clone.code !== 0) {
+            const missing = /could not read Username|terminal prompts disabled|not found|Authentication failed/i.test(clone.out);
+            throw new Error(missing ? "That repo doesn't exist or isn't public. Check the owner and name." : `Clone failed: ${clone.out.slice(-300)}`);
+          }
 
           await say("Running the repo's own checks");
           const checks = await box.sh(CHECKS, { timeout: 300 });

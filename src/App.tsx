@@ -11,7 +11,7 @@ import RoastView from "./RoastView";
 
 type Lang = "en" | "hi";
 const PENDING = "raf:pending";
-const SAMPLES = ["sindresorhus/is-odd", "expressjs/cors", "tj/commander.js"];
+const SAMPLES = ["jonschlinkert/is-odd", "expressjs/cors", "tj/commander.js"];
 
 const STEPS = [
   ["Sandbox", "A fresh Daytona sandbox clones your repo and runs its own install, tests and lint. Nothing runs on our servers."],
