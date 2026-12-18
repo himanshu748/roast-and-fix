@@ -23,6 +23,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <AuthKitProvider
         clientId={import.meta.env.VITE_WORKOS_CLIENT_ID as string}
         redirectUri={import.meta.env.VITE_WORKOS_REDIRECT_URI ?? window.location.origin}
+        // Without a custom WorkOS auth domain the refresh cookie lives on authkit.app (third party),
+        // so browsers drop it and every reload signs you out. devMode keeps it in localStorage.
+        devMode={import.meta.env.VITE_WORKOS_DEV_MODE !== "false"}
       >
         <ConvexProviderWithAuthKit client={convex} useAuth={useAuth}>
           <App />

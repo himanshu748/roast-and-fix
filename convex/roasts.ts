@@ -40,7 +40,7 @@ export const start = mutation({
     const id = await ctx.db.insert("roasts", {
       userId: identity.subject,
       // First name only: the feed is public, so never store or show an email.
-      userName: identity.givenName ?? identity.name?.split(" ")[0] ?? "A builder",
+      userName: identity.givenName ?? identity.name?.split(" ")[0] ?? "Someone",
       repoUrl: url,
       lang: lang ?? "en",
       status: "queued",

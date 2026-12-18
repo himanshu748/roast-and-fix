@@ -301,7 +301,7 @@ function Feed({ list, onOpen }: { list: Row[] | undefined; onOpen: (id: Id<"roas
           <b className="repo">{repoName(r.repoUrl)}</b>
           <p className="verdict">{r.verdict ?? r.step}</p>
           <span className="meta">
-            {r.userName.split(" ")[0]} · {timeAgo(r._creationTime)}
+            {r.userName} · {timeAgo(r._creationTime)}
             {r.lang === "hi" ? " · हिन्दी" : ""}
           </span>
         </button>
