@@ -3,7 +3,8 @@ import { Sentry } from "./sentry";
 
 type Sandbox = Awaited<ReturnType<Daytona["v2"]["create"]>>;
 
-export const WORKDIR = "/home/daytona/target";
+// /tmp exists in every image; the v2 default sandbox has no /home/daytona.
+export const WORKDIR = "/tmp/roast/target";
 
 /** One Daytona v2 sandbox per roast: clone, run checks, apply the fix, push. */
 export class RoastSandbox {
