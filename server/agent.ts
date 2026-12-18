@@ -79,6 +79,17 @@ const TOOLS = [
 type Part = { text?: string; functionCall?: { name: string; args: any }; functionResponse?: any };
 type Content = { role: "user" | "model"; parts: Part[] };
 
+function describe(name: string, args: any) {
+  if (name === "read_file") return `Reading ${String(args?.path ?? "a file").slice(0, 80)}`;
+  if (name === "grep") return `Searching for ${String(args?.pattern ?? "").slice(0, 40)}`;
+  if (name === "list_files") return `Listing ${args?.dir ? String(args.dir).slice(0, 60) : "the repo"}`;
+  return name;
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+}
+
 async function runTool(box: RoastSandbox, name: string, args: any): Promise<string> {
   switch (name) {
     case "list_files": {
@@ -111,7 +122,13 @@ async function runTool(box: RoastSandbox, name: string, args: any): Promise<stri
  * Agent Tracing conventions: one gen_ai.invoke_agent span, a gen_ai.chat child
  * per model call and a gen_ai.execute_tool sibling per tool call.
  */
-export async function roastRepo(box: RoastSandbox, repoUrl: string, checks: string, lang: "en" | "hi" = "en") {
+export async function roastRepo(
+  box: RoastSandbox,
+  repoUrl: string,
+  checks: string,
+  lang: "en" | "hi" = "en",
+  onStep: (msg: string) => Promise<unknown> = async () => {},
+) {
   const system = lang === "hi" ? SYSTEM + HINDI : SYSTEM;
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
@@ -225,7 +242,10 @@ export async function roastRepo(box: RoastSandbox, repoUrl: string, checks: stri
               },
             },
             async (span) => {
-              const out = await runTool(box, name, args);
+              await onStep(describe(name, args));
+              const out = await withTimeout(runTool(box, name, args), 45_000, `${name} took too long`).catch(
+                (e: Error) => `Tool failed: ${e.message}`,
+              );
               span.setAttribute("gen_ai.tool.call.result", out.slice(0, 1000));
               return out;
             },

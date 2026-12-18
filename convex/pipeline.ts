@@ -58,7 +58,7 @@ export const run = internalAction({
 
           await say("The agent is reading your code");
           const lang = roast.lang ?? "en";
-          const { result, usage, model } = await roastRepo(box, roast.repoUrl, checks.out, lang);
+          const { result, usage, model } = await roastRepo(box, roast.repoUrl, checks.out, lang, (msg) => say(msg));
 
           let fixDiff: string | undefined;
           if (result.fix?.path && !result.fix.path.includes("..")) {

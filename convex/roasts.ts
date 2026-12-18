@@ -37,7 +37,8 @@ export const start = mutation({
       .query("roasts")
       .withIndex("by_user", (q) => q.eq("userId", identity.subject))
       .collect();
-    const active = mine.filter((r) => ["queued", "running"].includes(r.status));
+    // A run killed by the action time limit never marks itself failed, so ignore stale ones.
+    const active = mine.filter((r) => ["queued", "running"].includes(r.status) && Date.now() - r._creationTime < 15 * 60_000);
     if (active.length >= MAX_ACTIVE_PER_USER) {
       throw new ConvexError("Two roasts are already cooking. Wait for one to finish.");
     }

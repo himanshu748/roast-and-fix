@@ -170,7 +170,7 @@ code { font-family: var(--mono); font-size: 0.85em; background: rgba(255, 214, 1
 .view { max-width: 1200px; margin: 0 auto; padding: 24px 24px 40px; }
 .back { text-decoration: none; color: var(--mut); font-size: 0.92rem; }
 .vhead { display: flex; gap: 22px; align-items: center; margin: 22px 0 26px; flex-wrap: wrap; }
-.vhead > div { flex: 1; min-width: 240px; }
+.vhead > div:not(.ring) { flex: 1; min-width: 240px; }
 .vrepo { font: 600 0.95rem var(--mono); color: var(--mut); text-decoration: none; }
 .vrepo:hover { color: var(--fg); }
 .vmeta { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; color: var(--dim); font-size: 0.85rem; }

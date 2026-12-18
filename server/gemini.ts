@@ -39,6 +39,8 @@ export async function gemini(key: string, method: "generateContent" | "streamGen
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        // A stuck request would otherwise hold the whole roast until Convex's 10 minute action limit.
+        signal: AbortSignal.timeout(method === "streamGenerateContent" ? 120_000 : 60_000),
       });
       if (res.status !== 429 && res.status !== 503) {
         if (res.ok) sticky = model;
