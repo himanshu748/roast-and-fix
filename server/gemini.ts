@@ -1,6 +1,7 @@
-const API = "https://generativelanguage.googleapis.com/v1beta";
+export const API = "https://generativelanguage.googleapis.com/v1beta";
 
 let candidates: string[] | undefined;
+export const geminiModels = (key: string) => models(key);
 let sticky: string | undefined;
 
 /** Free-tier friendly models, best first: Flash, then Flash-Lite. GEMINI_MODEL pins one. */
@@ -40,7 +41,12 @@ function withThinking(model: string, body: any, on: boolean) {
  * Free-tier quotas are per model, so one exhausted, slow or zero-quota model
  * shouldn't sink the roast. A short per-minute limit is waited out once first.
  */
-export async function gemini(key: string, method: "generateContent" | "streamGenerateContent", body: any) {
+export async function gemini(
+  key: string,
+  method: "generateContent" | "streamGenerateContent",
+  body: any,
+  note: (msg: string) => unknown = () => {},
+) {
   const list = await models(key);
   const order = sticky ? [sticky, ...list.filter((m) => m !== sticky)] : list;
   let last = "";
@@ -59,6 +65,8 @@ export async function gemini(key: string, method: "generateContent" | "streamGen
         });
       } catch (e) {
         last = `${model}: ${(e as Error).message}`;
+        console.warn("gemini", last);
+        await note(`${model} is slow right now, switching models`);
         break; // timeout or network error: try the next model
       }
       if (res.status === 400 && thinking) {
@@ -74,12 +82,14 @@ export async function gemini(key: string, method: "generateContent" | "streamGen
         return { res, model };
       }
       last = await res.text();
+      console.warn("gemini", model, res.status, last.slice(0, 300));
       const wait = Number(last.match(/"retryDelay":\s*"(\d+)s"/)?.[1] ?? NaN);
       const perDay = /PerDay|limit: 0\b/i.test(last);
       if (attempt === 0 && res.status === 429 && !perDay && wait > 0 && wait <= 20) {
         await sleep(wait * 1000 + 500);
         continue;
       }
+      await note(`${model} is busy, switching models`);
       break;
     }
     if (sticky === model) sticky = undefined;

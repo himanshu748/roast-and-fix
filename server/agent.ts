@@ -156,6 +156,7 @@ export async function roastRepo(
     async (agentSpan) => {
       for (let turn = 0; turn < 10; turn++) {
         const lastTurn = turn === 9;
+        if (turn > 0) await onStep(turn === 1 ? "The agent is thinking about what it found" : `The agent is still digging (turn ${turn + 1})`);
         const data = await Sentry.startSpan(
           {
             op: "gen_ai.chat",
@@ -180,7 +181,7 @@ export async function roastRepo(
                   : { mode: "AUTO" },
               },
               generationConfig: { temperature: 0.8 },
-            });
+            }, onStep);
             const res = call.res;
             model = call.model;
             span.setAttribute("gen_ai.request.model", model);
