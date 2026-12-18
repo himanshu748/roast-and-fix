@@ -3,6 +3,8 @@ export const API = "https://generativelanguage.googleapis.com/v1beta";
 let candidates: string[] | undefined;
 export const geminiModels = (key: string) => models(key);
 let sticky: string | undefined;
+/** Models whose free daily quota is gone (or zero); skipped until the server restarts. */
+const dead = new Set<string>();
 
 /** Free-tier friendly models, best first: Flash, then Flash-Lite. GEMINI_MODEL pins one. */
 async function models(key: string): Promise<string[]> {
@@ -15,7 +17,13 @@ async function models(key: string): Promise<string[]> {
     .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
     .map((m) => m.name.replace(/^models\//, ""))
     .filter((n) => /flash/i.test(n) && !/(image|tts|audio|live|embed|exp|thinking)/i.test(n));
-  const rank = (n: string) => (/lite/i.test(n) ? 1 : 0) + (/preview/i.test(n) ? 2 : 0);
+  // Measured on the free tier (Dec 18): the "-latest" aliases answer in seconds, while the
+  // newest numbered previews either have no free quota or think for minutes per call.
+  const preferred = [/^gemini-flash-latest$/, /^gemini-2\.5-flash$/, /^gemini-flash-lite-latest$/, /^gemini-2\.5-flash-lite$/];
+  const rank = (n: string) => {
+    const i = preferred.findIndex((r) => r.test(n));
+    return i >= 0 ? i : 10 + (/lite/i.test(n) ? 1 : 0) + (/preview|omni/i.test(n) ? 2 : 0);
+  };
   names.sort((a, b) => rank(a) - rank(b) || b.localeCompare(a, undefined, { numeric: true }));
   if (!names.length) throw new Error("No Gemini Flash model available for this key");
   candidates = names.slice(0, 6);
@@ -24,11 +32,6 @@ async function models(key: string): Promise<string[]> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * POSTs to Gemini, falling back to the next model on a 429. Free-tier quotas are
- * per model, so one exhausted (or zero-quota) model shouldn't sink the roast.
- * A short per-minute limit is waited out once before moving on.
- */
 /** Thinking off or low: the roast needs speed, not deep reasoning. 2.5 takes a budget, 3.x a level. */
 function withThinking(model: string, body: any, on: boolean) {
   if (!on) return body;
@@ -48,7 +51,8 @@ export async function gemini(
   note: (msg: string) => unknown = () => {},
 ) {
   const list = await models(key);
-  const order = sticky ? [sticky, ...list.filter((m) => m !== sticky)] : list;
+  const live = list.filter((m) => !dead.has(m));
+  const order = sticky && live.includes(sticky) ? [sticky, ...live.filter((m) => m !== sticky)] : live;
   let last = "";
   for (const model of order) {
     let thinking = true;
@@ -61,7 +65,7 @@ export async function gemini(
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(withThinking(model, body, thinking)),
           // A stuck request would otherwise hold the whole roast until Convex's 10 minute action limit.
-          signal: AbortSignal.timeout(method === "streamGenerateContent" ? 120_000 : 75_000),
+          signal: AbortSignal.timeout(method === "streamGenerateContent" ? 120_000 : 60_000),
         });
       } catch (e) {
         last = `${model}: ${(e as Error).message}`;
@@ -85,6 +89,7 @@ export async function gemini(
       console.warn("gemini", model, res.status, last.slice(0, 300));
       const wait = Number(last.match(/"retryDelay":\s*"(\d+)s"/)?.[1] ?? NaN);
       const perDay = /PerDay|limit: 0\b/i.test(last);
+      if (perDay) dead.add(model);
       if (attempt === 0 && res.status === 429 && !perDay && wait > 0 && wait <= 20) {
         await sleep(wait * 1000 + 500);
         continue;
