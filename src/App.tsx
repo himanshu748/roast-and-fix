@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { useAuth } from "@workos-inc/authkit-react";
 import { Renderer } from "@openuidev/react-lang";
 import { api } from "../convex/_generated/api";
@@ -154,7 +155,6 @@ function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
-    const repoUrl = url.trim().startsWith("http") ? url.trim() : `https://github.com/${url.trim()}`;
     if (!isAuthenticated) {
       sessionStorage.setItem(PENDING, JSON.stringify({ url, lang }));
       signIn();
@@ -162,9 +162,9 @@ function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
     }
     setBusy(true);
     try {
-      onOpen(await start({ repoUrl, lang }));
+      onOpen(await start({ repoUrl: url, lang }));
     } catch (e) {
-      setErr((e as Error).message.replace(/^.*Uncaught Error: /, "").split("\n")[0]);
+      setErr(e instanceof ConvexError ? String(e.data) : "Something went wrong on our side. Try again in a moment.");
     } finally {
       setBusy(false);
     }
