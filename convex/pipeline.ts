@@ -6,7 +6,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { initSentry } from "../server/sentry";
 import { RoastSandbox, WORKDIR } from "../server/sandbox";
-import { roastRepo, scrubPeople } from "../server/agent";
+import { roastRepo, scrubPeople, tidyExplanation } from "../server/agent";
 import { speak } from "../server/tts";
 import { streamReport } from "../server/report";
 import {
@@ -111,7 +111,7 @@ export const run = internalAction({
               file: i.file ? String(i.file).slice(0, 200) : undefined,
             })),
             fixPath: result.fix?.path,
-            fixExplanation: result.fix?.explanation?.slice(0, 1000),
+            fixExplanation: tidyExplanation(result.fix?.explanation),
             fixDiff,
             tokens: usage,
             model,
@@ -122,7 +122,7 @@ export const run = internalAction({
           await ctx.scheduler.runAfter(0, internal.pipeline.finish, {
             roastId,
             lang,
-            roast: { ...result, fix: result.fix ? { path: result.fix.path, explanation: result.fix.explanation } : null },
+            roast: { ...result, fix: result.fix ? { path: result.fix.path, explanation: tidyExplanation(result.fix.explanation) } : null },
             checks: checks.out.slice(-3000),
           });
 

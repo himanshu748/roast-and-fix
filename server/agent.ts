@@ -65,7 +65,7 @@ const TOOLS = [
           type: "OBJECT",
           properties: {
             path: { type: "STRING" },
-            explanation: { type: "STRING" },
+            explanation: { type: "STRING", description: "One or two plain sentences on what changed and why. No reasoning steps." },
             new_content: { type: "STRING" },
           },
           required: ["path", "explanation", "new_content"],
@@ -294,4 +294,13 @@ export function scrubPeople<T extends { verdict: string; roast_english: string; 
     return kept || text;
   };
   return { ...r, verdict: clean(r.verdict) ?? r.verdict, roast_english: clean(r.roast_english) ?? r.roast_english, roast_hindi: clean(r.roast_hindi) };
+}
+
+/** Keeps a fix explanation to its first two sentences, so the agent's working notes never reach the page. */
+export function tidyExplanation(text: string | undefined): string {
+  if (!text) return "";
+  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const firstPara = lines.find((l) => !/^(okay|ok|let me|i will|i'll|first|now|wait|hmm|thinking)\b/i.test(l)) ?? lines[0] ?? "";
+  const sentences = firstPara.match(/[^.!?]+[.!?]+/g) ?? [firstPara];
+  return sentences.slice(0, 2).join(" ").trim().slice(0, 300);
 }

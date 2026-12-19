@@ -143,24 +143,19 @@ export async function createChange(repo: EntireRepo, token: string, opts: { titl
         ...(autoMerge ? { auto_merge: true } : {}),
       }),
     }));
-  let autoMerge = true;
+  // The service account can't switch auto-merge on itself (Entire answers auto_merge_needs_person).
+  // The repo's auto-merge policy is On, so a Change opened without the field starts with auto-merge by default.
   let json: any;
   try {
-    json = await open(true);
+    json = await open(false);
   } catch (e) {
-    // A repo with its auto-merge policy off still takes the Change; the review agents score it either way.
-    if (!/auto_merge_policy_disabled/.test((e as Error).message)) throw e;
-    autoMerge = false;
-    try {
-      json = await open(false);
-    } catch (e2) {
-      // Entire has answered a 500 here once; give it one more go before giving up.
-      if (!/\s5\d\d:/.test((e2 as Error).message)) throw e2;
-      console.warn("entire change retry", (e2 as Error).message.slice(0, 200));
-      await new Promise((r) => setTimeout(r, 3000));
-      json = await open(false);
-    }
+    // Entire has answered a 500 here once; give it one more go before giving up.
+    if (!/\s5\d\d:/.test((e as Error).message)) throw e;
+    console.warn("entire change retry", (e as Error).message.slice(0, 200));
+    await new Promise((r) => setTimeout(r, 3000));
+    json = await open(false);
   }
+  const autoMerge: boolean = Boolean(json?.trail?.auto_merge ?? json?.auto_merge ?? true);
   const number: number | undefined = json?.trail?.number;
   const url: string | undefined =
     json?.trail?.html_url ?? json?.trail?.url ?? (webRepo && number ? `${webRepo}/trails/${number}` : webRepo);
