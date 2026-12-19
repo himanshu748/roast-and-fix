@@ -54,6 +54,38 @@ export async function gemini(
   const live = list.filter((m) => !dead.has(m));
   const order = sticky && live.includes(sticky) ? [sticky, ...live.filter((m) => m !== sticky)] : live;
   let last = "";
+
+  // Free-tier latency swings from 2 seconds to over a minute per model. With no model known to be
+  // fast yet, ask the top two at once and keep whichever answers first; the loser is cancelled.
+  if (!sticky && method === "generateContent" && order.length >= 2) {
+    const pair = order.slice(0, 2);
+    const ctrls = pair.map(() => new AbortController());
+    const tries = pair.map(async (model, i) => {
+      const res = await fetch(`${API}/models/${model}:${method}?key=${key}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(withThinking(model, body, true)),
+        signal: AbortSignal.any([ctrls[i].signal, AbortSignal.timeout(90_000)]),
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        if (res.status === 404 || res.status === 403 || /PerDay|limit: 0\b/i.test(text)) dead.add(model);
+        throw new Error(`${model} ${res.status}: ${text.slice(0, 160)}`);
+      }
+      return { res, model };
+    });
+    try {
+      const win = await Promise.any(tries);
+      pair.forEach((m, i) => m !== win.model && ctrls[i].abort());
+      sticky = win.model;
+      return win;
+    } catch (e) {
+      last = String((e as AggregateError).errors?.[0]?.message ?? e);
+      console.warn("gemini race", last);
+      await note("The first two models are busy, trying the others");
+    }
+  }
+
   for (const model of order) {
     let thinking = true;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -65,7 +97,7 @@ export async function gemini(
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(withThinking(model, body, thinking)),
           // A stuck request would otherwise hold the whole roast until Convex's 10 minute action limit.
-          signal: AbortSignal.timeout(method === "streamGenerateContent" ? 150_000 : 150_000),
+          signal: AbortSignal.timeout(method === "streamGenerateContent" ? 150_000 : 90_000),
         });
       } catch (e) {
         last = `${model}: ${(e as Error).message}`;

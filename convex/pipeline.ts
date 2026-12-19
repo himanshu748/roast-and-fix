@@ -27,10 +27,27 @@ echo "== todo count"; git grep -I -c -E 'TODO|FIXME|HACK' | head -10`;
 /** Hands the agent the files it would read first anyway, so it needs fewer slow model turns. */
 const CONTEXT = `set +e
 echo "== files"; git ls-files | head -200
-for f in README.md readme.md README.rst README; do if [ -f "$f" ]; then echo "== $f"; head -c 6000 "$f"; echo; break; fi; done
-for f in package.json pyproject.toml requirements.txt Cargo.toml go.mod; do if [ -f "$f" ]; then echo "== $f"; head -c 2500 "$f"; echo; fi; done
+show() { echo "== $1"; head -c "$2" "$1"; echo; n=$(wc -c < "$1"); [ "$n" -gt "$2" ] && echo "[cut by the tool at $2 of $n characters: the file continues, this is not a bug in the repo]"; }
+for f in README.md readme.md README.rst README; do if [ -f "$f" ]; then show "$f" 6000; break; fi; done
+for f in package.json pyproject.toml requirements.txt Cargo.toml go.mod; do if [ -f "$f" ]; then show "$f" 2500; fi; done
 main=$(sed -n 's/^ *"main": *"\\([^"]*\\)".*/\\1/p' package.json 2>/dev/null | head -1)
-for f in $main index.js index.ts src/index.ts src/index.js lib/index.js main.py app.py src/main.py main.go src/main.rs; do if [ -f "$f" ]; then echo "== $f"; head -c 9000 "$f"; echo; break; fi; done`;
+for f in $main index.js index.ts src/index.ts src/index.js lib/index.js main.py app.py src/main.py main.go src/main.rs; do if [ -f "$f" ]; then show "$f" 9000; break; fi; done`;
+
+/**
+ * The agent only ever sees files cut at 12k characters, so a rewrite of a bigger file would
+ * silently truncate it. Refuse those, and any rewrite that throws away most of the file.
+ */
+async function checkFix(box: RoastSandbox, path: string, next: string): Promise<string | null> {
+  let before: string;
+  try {
+    before = await box.read(path);
+  } catch {
+    return next.length > 20_000 ? "the new file is too big" : null; // a new file, e.g. a missing .gitignore
+  }
+  if (before.length > 12_000) return `${path} is too big to rewrite safely`;
+  if (next.trim().length < before.trim().length * 0.6) return `the rewrite would delete most of ${path}`;
+  return null;
+}
 
 export const run = internalAction({
   args: { roastId: v.id("roasts") },
@@ -71,8 +88,14 @@ export const run = internalAction({
 
           let fixDiff: string | undefined;
           if (result.fix?.path && !result.fix.path.includes("..")) {
-            await box.write(result.fix.path, result.fix.new_content);
-            fixDiff = (await box.sh(`git diff --no-color -- '${result.fix.path.replace(/'/g, "")}' | head -200`)).out;
+            const why = await checkFix(box, result.fix.path, result.fix.new_content);
+            if (why) {
+              await say(`Skipped the fix: ${why}`);
+            } else {
+              await box.write(result.fix.path, result.fix.new_content);
+              fixDiff = (await box.sh(`git diff --no-color -- '${result.fix.path.replace(/'/g, "")}' | head -200`)).out;
+              if (!fixDiff.trim()) await say("Skipped the fix: it changed nothing");
+            }
           }
           await ctx.runMutation(internal.roasts.saveRoast, {
             id: roastId,

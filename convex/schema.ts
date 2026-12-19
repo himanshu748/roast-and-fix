@@ -51,5 +51,6 @@ export default defineSchema({
     error: v.optional(v.string()),
   })
     .index("by_user", ["userId"])
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    .index("by_repo", ["repoUrl"]),
 });

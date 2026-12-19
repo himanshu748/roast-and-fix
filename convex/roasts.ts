@@ -20,6 +20,13 @@ export function normalizeRepo(input: string): string | null {
   return `https://github.com/${m[1]}/${m[2]}`;
 }
 const MAX_ACTIVE_PER_USER = 2;
+// The free tiers behind a roast (Gemini, Daytona, AssemblyAI) are shared by everyone,
+// so each person gets a daily budget and the whole app has a ceiling on concurrent runs.
+const MAX_PER_USER_PER_DAY = 8;
+const MAX_ACTIVE_GLOBAL = 6;
+// A repo roasted in the last day is served from that roast instead of burning quota again.
+const REUSE_WINDOW_MS = 24 * 60 * 60_000;
+const STALE_MS = 15 * 60_000;
 
 export const start = mutation({
   args: {
@@ -38,9 +45,28 @@ export const start = mutation({
       .withIndex("by_user", (q) => q.eq("userId", identity.subject))
       .collect();
     // A run killed by the action time limit never marks itself failed, so ignore stale ones.
-    const active = mine.filter((r) => ["queued", "running"].includes(r.status) && Date.now() - r._creationTime < 15 * 60_000);
+    const now = Date.now();
+    const active = mine.filter((r) => ["queued", "running"].includes(r.status) && now - r._creationTime < STALE_MS);
     if (active.length >= MAX_ACTIVE_PER_USER) {
       throw new ConvexError("Two roasts are already cooking. Wait for one to finish.");
+    }
+    if (mine.filter((r) => now - r._creationTime < 24 * 60 * 60_000).length >= MAX_PER_USER_PER_DAY) {
+      throw new ConvexError(`That's ${MAX_PER_USER_PER_DAY} roasts today. The grill reopens for you tomorrow.`);
+    }
+    const lang0 = lang ?? "en";
+    const recent = await ctx.db
+      .query("roasts")
+      .withIndex("by_repo", (q) => q.eq("repoUrl", url).gt("_creationTime", now - REUSE_WINDOW_MS))
+      .order("desc")
+      .collect();
+    const reusable = recent.find((r) => (r.lang ?? "en") === lang0 && r.status !== "failed");
+    if (reusable) return reusable._id;
+    const running = await ctx.db
+      .query("roasts")
+      .withIndex("by_status", (q) => q.eq("status", "running"))
+      .collect();
+    if (running.filter((r) => now - r._creationTime < STALE_MS).length >= MAX_ACTIVE_GLOBAL) {
+      throw new ConvexError("The grill is full right now. Try again in a minute.");
     }
     const id = await ctx.db.insert("roasts", {
       userId: identity.subject,
@@ -48,7 +74,7 @@ export const start = mutation({
       // WorkOS access tokens carry no name claim, so the client passes the first name it already shows.
       userName: (identity.givenName ?? firstName ?? identity.name ?? "Someone").trim().split(/\s+/)[0].slice(0, 30) || "Someone",
       repoUrl: url,
-      lang: lang ?? "en",
+      lang: lang0,
       status: "queued",
       step: "Queued",
       log: [{ at: Date.now(), msg: "Roast queued" }],
@@ -166,5 +192,27 @@ export const saveTrail = internalMutation({
       Object.entries(rest).filter(([, val]) => val !== undefined),
     );
     await ctx.db.patch("roasts", id, patch);
+  },
+});
+
+/** Marks runs that died without reporting (action killed, deploy mid-run) as failed, so no page spins forever. */
+export const reapStale = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const cutoff = Date.now() - STALE_MS;
+    for (const status of ["queued", "running"] as const) {
+      const rows = await ctx.db
+        .query("roasts")
+        .withIndex("by_status", (q) => q.eq("status", status).lt("_creationTime", cutoff))
+        .take(50);
+      for (const r of rows) {
+        await ctx.db.patch(r._id, {
+          status: "failed",
+          step: "Timed out",
+          error: "This roast ran out of time. Try it again.",
+          log: [...r.log, { at: Date.now(), msg: "Timed out" }].slice(-60),
+        });
+      }
+    }
   },
 });
