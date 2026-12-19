@@ -27,3 +27,21 @@ Built for Convex Build Break, Week 1 (Dec 14 to Dec 20, 2026), and DEV's Sentry 
 - The roast report is now generated UI. The agent answers in OpenUI Lang with our own component library, the report streams into Convex in chunks and the page renders it while it is still being written. A messy repo gets a severity board, a tidy one gets a short verdict.
 - The landing page demo is the same OpenUI renderer replaying a sample report, so what you see before signing in is the real thing.
 - The public feed shows only a first name, never an email.
+
+## Dec 18: making it survive real repos
+
+- Sentry showed five errors on the first real runs. Fixed four the same day: production Convex hides thrown errors as "Server Error", so user-facing failures now use `ConvexError`; Gemini calls got a model fallback; the agent's file reads were capped; the poller stopped retrying forever.
+- First full roast end to end: 16 seconds from paste to a streamed OpenUI report with voice.
+- Switched the agent to `gemini-flash-lite-latest`, which stays inside the free tier without 429s.
+
+## Dec 19: the Entire step, and keeping it kind
+
+- Roasts must be about code, never people. One run joked about the package author, so the prompt now says so, and a `scrubPeople` pass drops any sentence that names the repo owner or the package author, uses he/she, or jokes about anyone's love life.
+- The cloud browsers some judges use can't always hold a websocket. The feed and roast pages now fall back to Convex's HTTP client after 5 seconds, and starting a roast falls back to an HTTP mutation with the AuthKit token.
+- Entire refused the Change three different ways before it worked:
+  - `auto_merge_policy_disabled`: auto-merge was off on the repo. Turned it on in the repo's Gates settings and enabled the Findings gate (Code review and Slop agents, High and above blocks).
+  - `auto_merge_needs_person`: a service account can't switch auto-merge on for a Change. The app now leaves the field out, and the repo policy starts every Change with auto-merge on.
+  - `500 internal_error` on `POST /repos/{id}/changes`: that route opens a project Trail with the Change inside, which needs project management. The app now takes the documented two-step route for a repository writer: open a Trail scoped to the repo, then add the pushed branch to it with `branchAction: "link"`.
+- Fixes that change a link are skipped now. One run "fixed" a CI badge by pointing it at a repo that doesn't exist.
+- Fix explanations are cut to two sentences, so the agent's working notes never reach the page.
+- Result: `jonschlinkert/is-glob` got a roast (72/100), a `.gitignore` fix and Change #1 on Entire, scored by the review agents.

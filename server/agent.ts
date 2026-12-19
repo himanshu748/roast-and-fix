@@ -301,6 +301,7 @@ export function tidyExplanation(text: string | undefined): string {
   if (!text) return "";
   const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
   const firstPara = lines.find((l) => !/^(okay|ok|let me|i will|i'll|first|now|wait|hmm|thinking)\b/i.test(l)) ?? lines[0] ?? "";
-  const sentences = firstPara.match(/[^.!?]+[.!?]+/g) ?? [firstPara];
+  // Split only where a stop is followed by a space or the end, so ".eslintcache" or "v1.2" stay whole.
+  const sentences = firstPara.split(/(?<=[.!?])\s+/).filter(Boolean);
   return sentences.slice(0, 2).join(" ").trim().slice(0, 300);
 }
