@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useMutation } from "convex/react";
+import { useLiveQuery, useSettledAuth } from "./live";
 import { ConvexError } from "convex/values";
 import { useAuth } from "@workos-inc/authkit-react";
 import { Renderer } from "@openuidev/react-lang";
@@ -46,7 +47,7 @@ function useRoute(): [Id<"roasts"> | null, (id: Id<"roasts"> | null) => void] {
 }
 
 export default function App() {
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  const { isAuthenticated, isLoading } = useSettledAuth();
   const { signIn, signOut, user } = useAuth();
   const [route, go] = useRoute();
 
@@ -92,7 +93,7 @@ function jump(e: React.MouseEvent, id: string, go: (r: null) => void) {
 }
 
 function Landing({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
-  const list = useQuery(api.roasts.list);
+  const list = useLiveQuery(api.roasts.list, {});
   return (
     <main>
       <Hero onOpen={onOpen} />

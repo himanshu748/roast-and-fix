@@ -1,4 +1,4 @@
-import { useQuery } from "convex/react";
+import { useLiveQuery } from "./live";
 import { Renderer } from "@openuidev/react-lang";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
@@ -14,7 +14,7 @@ const PIPE = [
 ] as const;
 
 export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: () => void }) {
-  const r = useQuery(api.roasts.get, { id });
+  const r = useLiveQuery(api.roasts.get, { id });
   if (r === undefined) return <main className="view"><div className="skel big" /></main>;
   if (r === null)
     return (
