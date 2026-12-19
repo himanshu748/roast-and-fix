@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import * as Sentry from "@sentry/react";
 import { ConvexReactClient } from "convex/react";
@@ -15,6 +15,28 @@ Sentry.init({
   tracePropagationTargets: [/convex\.cloud/],
 });
 
+// AuthKit can hang on a stale stored session (a refresh that never answers). Convex holds every
+// query, the public feed included, until auth settles, so cap the wait and fall back to signed out.
+function useAuthWithTimeout() {
+  const auth = useAuth();
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    if (!auth.isLoading) return setGaveUp(false);
+    const t = setTimeout(() => setGaveUp(true), 6000);
+    return () => clearTimeout(t);
+  }, [auth.isLoading]);
+  const { getAccessToken } = auth;
+  const timedToken = useCallback(
+    () =>
+      Promise.race([
+        getAccessToken(),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("token timeout")), 8000)),
+      ]),
+    [getAccessToken],
+  );
+  return { ...auth, isLoading: auth.isLoading && !gaveUp, user: gaveUp ? null : auth.user, getAccessToken: timedToken };
+}
+
 const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
@@ -27,7 +49,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         // so browsers drop it and every reload signs you out. devMode keeps it in localStorage.
         devMode={import.meta.env.VITE_WORKOS_DEV_MODE !== "false"}
       >
-        <ConvexProviderWithAuthKit client={convex} useAuth={useAuth}>
+        <ConvexProviderWithAuthKit client={convex} useAuth={useAuthWithTimeout as typeof useAuth}>
           <App />
         </ConvexProviderWithAuthKit>
       </AuthKitProvider>
