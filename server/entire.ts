@@ -139,7 +139,8 @@ export async function createChange(repo: EntireRepo, token: string, opts: { titl
         branch_name: opts.branch,
         branch_action: "link",
         ready_for_review: true,
-        auto_merge: autoMerge,
+        // Only ask for auto-merge when the repo allows it; leave the field out otherwise.
+        ...(autoMerge ? { auto_merge: true } : {}),
       }),
     }));
   let autoMerge = true;
@@ -150,7 +151,15 @@ export async function createChange(repo: EntireRepo, token: string, opts: { titl
     // A repo with its auto-merge policy off still takes the Change; the review agents score it either way.
     if (!/auto_merge_policy_disabled/.test((e as Error).message)) throw e;
     autoMerge = false;
-    json = await open(false);
+    try {
+      json = await open(false);
+    } catch (e2) {
+      // Entire has answered a 500 here once; give it one more go before giving up.
+      if (!/\s5\d\d:/.test((e2 as Error).message)) throw e2;
+      console.warn("entire change retry", (e2 as Error).message.slice(0, 200));
+      await new Promise((r) => setTimeout(r, 3000));
+      json = await open(false);
+    }
   }
   const number: number | undefined = json?.trail?.number;
   const url: string | undefined =

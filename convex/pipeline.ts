@@ -179,6 +179,7 @@ export const run = internalAction({
           } catch (e) {
             // The roast is already served; an Entire hiccup shouldn't hide it from the feed.
             Sentry.captureException(e);
+            console.error("entire step failed", (e as Error).message.slice(0, 500));
             await say("Roast ready. The fix couldn't reach Entire this time", "done");
           }
         } catch (e) {
