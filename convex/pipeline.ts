@@ -6,7 +6,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { initSentry } from "../server/sentry";
 import { RoastSandbox, WORKDIR } from "../server/sandbox";
-import { roastRepo } from "../server/agent";
+import { roastRepo, scrubPeople } from "../server/agent";
 import { speak } from "../server/tts";
 import { streamReport } from "../server/report";
 import {
@@ -84,7 +84,9 @@ export const run = internalAction({
           await say("The agent is reading your code");
           const lang = roast.lang ?? "en";
           const context = (await box.sh(CONTEXT, { timeout: 60, max: 30000 })).out;
-          const { result, usage, model } = await roastRepo(box, roast.repoUrl, checks.out, context, lang, (msg) => say(msg));
+          const raw = await roastRepo(box, roast.repoUrl, checks.out, context, lang, (msg) => say(msg));
+          const { usage, model } = raw;
+          const result = scrubPeople(raw.result, roast.repoUrl, context);
 
           let fixDiff: string | undefined;
           if (result.fix?.path && !result.fix.path.includes("..")) {
@@ -130,6 +132,7 @@ export const run = internalAction({
           }
 
           await say("Shipping the fix to Entire as a Trail");
+          try {
           const token = await entireToken();
           const repo = await entireRepo(token);
           const base = `roast/${roastId}/base`;
@@ -172,6 +175,11 @@ export const run = internalAction({
             await ctx.scheduler.runAfter(30_000, internal.pipeline.pollTrail, { roastId, attempt: 0 });
           } else {
             await say("Trail opened on Entire", "done");
+          }
+          } catch (e) {
+            // The roast is already served; an Entire hiccup shouldn't hide it from the feed.
+            Sentry.captureException(e);
+            await say("Roast ready. The fix couldn't reach Entire this time", "done");
           }
         } catch (e) {
           Sentry.captureException(e);

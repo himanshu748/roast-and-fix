@@ -130,21 +130,32 @@ async function withRepoId<T>(repo: EntireRepo, fn: (id: string) => Promise<T>): 
 
 export async function createChange(repo: EntireRepo, token: string, opts: { title: string; base: string; branch: string }) {
   const { webRepo } = repo;
-  const json = await withRepoId(repo, (id) => api(repo, token, `/repos/${id}/changes`, {
-    method: "POST",
-    body: JSON.stringify({
-      title: opts.title,
-      base: opts.base,
-      branch_name: opts.branch,
-      branch_action: "link",
-      ready_for_review: true,
-      auto_merge: true,
-    }),
-  }));
+  const open = (autoMerge: boolean) =>
+    withRepoId(repo, (id) => api(repo, token, `/repos/${id}/changes`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: opts.title,
+        base: opts.base,
+        branch_name: opts.branch,
+        branch_action: "link",
+        ready_for_review: true,
+        auto_merge: autoMerge,
+      }),
+    }));
+  let autoMerge = true;
+  let json: any;
+  try {
+    json = await open(true);
+  } catch (e) {
+    // A repo with its auto-merge policy off still takes the Change; the review agents score it either way.
+    if (!/auto_merge_policy_disabled/.test((e as Error).message)) throw e;
+    autoMerge = false;
+    json = await open(false);
+  }
   const number: number | undefined = json?.trail?.number;
   const url: string | undefined =
     json?.trail?.html_url ?? json?.trail?.url ?? (webRepo && number ? `${webRepo}/trails/${number}` : webRepo);
-  return { number, url };
+  return { number, url, autoMerge };
 }
 
 export type GateSummary = {
