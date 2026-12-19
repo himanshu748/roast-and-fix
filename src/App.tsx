@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useConvexAuth, useMutation } from "convex/react";
-import { useLiveQuery, useSettledAuth } from "./live";
+import { httpMutation, useLiveQuery, useSettledAuth } from "./live";
 import { ConvexError } from "convex/values";
 import { useAuth } from "@workos-inc/authkit-react";
 import { Renderer } from "@openuidev/react-lang";
@@ -64,7 +64,7 @@ export default function App() {
           <a href="#stack" onClick={(e) => jump(e, "stack", go)}>Stack</a>
         </div>
         <div className="navauth">
-          {isLoading ? null : isAuthenticated ? (
+          {isLoading && !user ? null : isAuthenticated || user ? (
             <>
               <span className="who">{user?.firstName ?? user?.email}</span>
               <button className="btn ghost sm" onClick={() => signOut()}>Sign out</button>
@@ -135,8 +135,9 @@ function Landing({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
 
 function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
   const { isAuthenticated } = useConvexAuth();
-  const { signIn, user } = useAuth();
+  const { signIn, user, getAccessToken } = useAuth();
   const start = useMutation(api.roasts.start);
+  const signedIn = isAuthenticated || Boolean(user);
   const [url, setUrl] = useState("");
   const [lang, setLang] = useState<Lang>("en");
   const [err, setErr] = useState<string | null>(null);
@@ -156,14 +157,16 @@ function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
-    if (!isAuthenticated) {
+    if (!signedIn) {
       sessionStorage.setItem(PENDING, JSON.stringify({ url, lang }));
       signIn();
       return;
     }
     setBusy(true);
     try {
-      onOpen(await start({ repoUrl: url, lang, firstName: user?.firstName ?? undefined }));
+      const args = { repoUrl: url, lang, firstName: user?.firstName ?? undefined };
+      // The live socket is the normal path; if it never authenticated, send the same mutation over HTTP.
+      onOpen(isAuthenticated ? await start(args) : await httpMutation(api.roasts.start, args, await getAccessToken()));
     } catch (e) {
       setErr(e instanceof ConvexError ? String(e.data) : "Something went wrong on our side. Try again in a moment.");
     } finally {
@@ -196,7 +199,7 @@ function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
             />
           </label>
           <button className="btn fire" disabled={!url.trim() || busy}>
-            {busy ? "Lighting…" : isAuthenticated ? "Roast it" : "Sign in & roast"}
+            {busy ? "Lighting…" : signedIn ? "Roast it" : "Sign in & roast"}
           </button>
         </form>
         {err && <p className="err">{err}</p>}

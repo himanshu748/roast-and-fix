@@ -47,3 +47,14 @@ export function useSettledAuth() {
   }, [auth.isLoading]);
   return { isLoading: auth.isLoading && !late, isAuthenticated: auth.isAuthenticated };
 }
+
+/** Run a mutation over HTTP with the user's token, for when the live socket can't connect. */
+export async function httpMutation<M extends FunctionReference<"mutation">>(
+  mutation: M,
+  args: FunctionArgs<M>,
+  token: string,
+): Promise<FunctionReturnType<M>> {
+  const client = new ConvexHttpClient(import.meta.env.VITE_CONVEX_URL as string);
+  client.setAuth(token);
+  return client.mutation(mutation, args);
+}
