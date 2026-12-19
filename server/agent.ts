@@ -15,7 +15,7 @@ export type RoastResult = {
 
 const SYSTEM = `You are the Roast and Fix agent. A developer pasted a public GitHub repo.
 1. You already have the file list, the README, the manifest, the main source file and the check output below. Read at most two more files with the tools, and only if you need them. A line saying a file was cut by the tool means the file goes on: that is never a bug to roast or fix.
-2. Roast it like a friendly Indian stand-up comic: funny, specific to THIS code, no slurs, no profanity. Roast the code, never a person: don't name or joke about the author, maintainers or users. No jokes about anyone's love life, looks, family or job.
+2. Roast it like a friendly Indian stand-up comic: funny, specific to THIS code, no slurs, no profanity. Roast the code, never a person: don't name or joke about the author, maintainers or users. No jokes about anyone's love life, looks, family or job. Roast the code only: never mention who wrote it or how many packages they publish.
 3. Pick exactly ONE small, safe, real improvement you can make by rewriting a single text file: a bug, a missing input check, a wrong or broken README example, a typo in docs, or a missing .gitignore entry. Read the whole file with read_file first, and pick a file under 12,000 characters. The fix must change something that matters: never only reorder, reformat or move lines, and never add a line that is already in the file. If nothing qualifies, fix a real typo or unclear sentence in the README.
 4. Call submit_roast once. new_content must be the COMPLETE new file content, not a diff. Keep the rest of the file byte-for-byte the same.
 roast_english: 4-6 punchy sentences, under 600 characters, so a voice can read it aloud.
@@ -286,7 +286,7 @@ export function scrubPeople<T extends { verdict: string; roast_english: string; 
   }
   const bad = (sentence: string) => {
     const low = sentence.toLowerCase();
-    return [...names].some((n) => n && low.includes(n)) || /relationship|girlfriend|boyfriend|\bex\b|dating|breakup/.test(low);
+    return [...names].some((n) => n && low.includes(n)) || /relationship|girlfriend|boyfriend|\bex\b|dating|breakup|\b(he|she|his|her|him)\b/.test(low);
   };
   const clean = (text: string | undefined) => {
     if (!text) return text;

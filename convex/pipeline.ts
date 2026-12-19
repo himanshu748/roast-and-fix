@@ -46,6 +46,10 @@ async function checkFix(box: RoastSandbox, path: string, next: string): Promise<
   }
   if (before.length > 12_000) return `${path} is too big to rewrite safely`;
   if (next.trim().length < before.trim().length * 0.6) return `the rewrite would delete most of ${path}`;
+  // A link that changes is almost always the agent guessing; a working URL is worth more than a "fix".
+  const urls = (t: string) => new Set(t.match(/https?:\/\/[^\s)>\]"'`]+/g) ?? []);
+  const was = urls(before);
+  if ([...urls(next)].some((u) => !was.has(u))) return "it changed a link";
   return null;
 }
 
