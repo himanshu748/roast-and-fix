@@ -9,6 +9,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import { roastLibrary, REPORT_EXAMPLE } from "./openui/library";
 import { Flame, GitHubIcon, ScoreRing, Section, StatusPill, repoName, timeAgo } from "./ui";
 import RoastView from "./RoastView";
+import { CountUp, Embers, Marquee, Reveal, reducedMotion } from "./motion";
 
 type Lang = "en" | "hi";
 const PENDING = "raf:pending";
@@ -53,14 +54,16 @@ export default function App() {
 
   return (
     <div className="app">
-      <div className="glow" aria-hidden="true" />
+      <div className="grain" aria-hidden="true" />
+      <a className="skip" href="#main">Skip to content</a>
       <nav className="nav">
-        <a href="#/" className="brand" onClick={() => go(null)}>
-          <Flame /> Roast<span>&amp;</span>Fix
+        <a href="#/" className="brand" onClick={() => go(null)} aria-label="Roast and Fix, home">
+          <Flame /> <span className="w">Roast</span><i>&amp;</i><span className="w">Fix</span>
         </a>
         <div className="navlinks">
-          <a href="#how" onClick={(e) => jump(e, "how", go)}>How it works</a>
-          <a href="#live" onClick={(e) => jump(e, "live", go)}>Live</a>
+          <a href="#cook" onClick={(e) => jump(e, "cook", go)}>Watch one cook</a>
+          <a href="#live" onClick={(e) => jump(e, "live", go)}>On the grill</a>
+          <a href="#how" onClick={(e) => jump(e, "how", go)}>How</a>
           <a href="#stack" onClick={(e) => jump(e, "stack", go)}>Stack</a>
         </div>
         <div className="navauth">
@@ -75,12 +78,14 @@ export default function App() {
         </div>
       </nav>
 
-      {route ? <RoastView id={route} onBack={() => go(null)} /> : <Landing onOpen={go} />}
+      <div id="main">{route ? <RoastView id={route} onBack={() => go(null)} /> : <Landing onOpen={go} />}</div>
 
       <footer className="foot">
-        <div className="brand small"><Flame size={16} /> Roast<span>&amp;</span>Fix</div>
-        <p>Built for Convex Build Break, Week 1. Roasts are jokes about code, never about people.</p>
-        <a href="https://github.com/himanshu748/roast-and-fix" target="_blank" rel="noreferrer"><GitHubIcon /> Source</a>
+        <div className="foot-row">
+          <p>Built for Convex Build Break, Week 1. Roasts are jokes about code, never about people.</p>
+          <a href="https://github.com/himanshu748/roast-and-fix" target="_blank" rel="noreferrer"><GitHubIcon /> Source on GitHub</a>
+        </div>
+        <div className="wordmark" aria-hidden="true">Roast<i>&amp;</i>Fix</div>
       </footer>
     </div>
   );
@@ -89,49 +94,83 @@ export default function App() {
 function jump(e: React.MouseEvent, id: string, go: (r: null) => void) {
   e.preventDefault();
   if (location.hash.startsWith("#/r/")) go(null);
-  setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }), 30);
+  setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" }), 30);
 }
 
 function Landing({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
   const list = useLiveQuery(api.roasts.list, {});
+  const ticker = (list ?? [])
+    .filter((r) => r.verdict && typeof r.score === "number")
+    .slice(0, 12)
+    .map((r) => (
+      <button key={r._id} className="tick" onClick={() => onOpen(r._id)}>
+        <b className={`tone-${tone(r.score)}`}>{r.score}</b> {repoName(r.repoUrl)} <em>{r.verdict}</em>
+      </button>
+    ));
   return (
     <main>
       <Hero onOpen={onOpen} />
-      <Numbers list={list ?? []} />
-      <Section id="live" eyebrow="Live from the grill" title={<>Fresh roasts, <em>streaming in</em></>}>
+      <Marquee items={ticker} label="Latest roasts" />
+
+      <section id="cook" className="cook">
+        <div className="cook-copy">
+          <Reveal as="p" className="eyebrow">01 · Watch one cook</Reveal>
+          <Reveal as="div">
+            <h2 className="h2">The report is <em>designed by the agent</em>, live.</h2>
+          </Reveal>
+          <Reveal as="p" className="body" delay={80}>
+            No template. The agent answers in OpenUI Lang, and the screen builds itself while it writes: a security mess
+            gets a severity board, a tidy repo gets one nit and a short verdict.
+          </Reveal>
+          <Numbers list={list ?? []} />
+        </div>
+        <Reveal className="cook-demo" delay={120}>
+          <DemoReport />
+        </Reveal>
+      </section>
+
+      <Section id="live" eyebrow="02 · On the grill" title={<>Fresh roasts, <em>still smoking.</em></>}>
         <Feed list={list} onOpen={onOpen} />
       </Section>
-      <Section id="how" eyebrow="How it works" title={<>Five steps. <em>One real fix.</em></>}>
-        <ol className="steps">
+
+      <Section id="how" eyebrow="03 · How it works" title={<>Five steps. <em>One real fix.</em></>}>
+        <ol className="chapters">
           {STEPS.map(([t, d], i) => (
-            <li key={t}>
+            <Reveal as="li" key={t} delay={i * 60}>
               <span className="n">{String(i + 1).padStart(2, "0")}</span>
               <h3>{t}</h3>
               <p>{d}</p>
-            </li>
+            </Reveal>
           ))}
         </ol>
       </Section>
-      <Section id="stack" eyebrow="The stack" title={<>Seven partners, <em>each doing real work</em></>}>
-        <div className="stack">
-          {STACK.map(([k, v]) => (
-            <div key={k} className={k === "OpenUI" ? "tile wide" : "tile"}>
-              <b>{k}</b>
+
+      <Section id="stack" eyebrow="04 · The stack" title={<>Seven partners, <em>each doing real work.</em></>}>
+        <ul className="stack">
+          {STACK.map(([k, v], i) => (
+            <Reveal as="li" key={k} delay={i * 40}>
+              <span className="k">{k}</span>
               <p>{v}</p>
-            </div>
+            </Reveal>
           ))}
-        </div>
+        </ul>
       </Section>
+
       <section className="cta">
-        <h2 className="h2">Got a repo you're secretly proud of?</h2>
-        <p>Let's see if it survives.</p>
-        <button className="btn fire lg" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
-          <Flame size={18} /> Roast mine
+        <Reveal as="p" className="eyebrow">05 · Your turn</Reveal>
+        <button className="cta-big" onClick={() => {
+          window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+          setTimeout(() => document.querySelector<HTMLInputElement>(".field input")?.focus(), 500);
+        }}>
+          <span>Roast</span> <em>mine.</em>
         </button>
+        <p className="body">Got a repo you're secretly proud of? Let's see if it survives.</p>
       </section>
     </main>
   );
 }
+
+const tone = (s?: number) => (typeof s !== "number" ? "idle" : s >= 75 ? "good" : s >= 45 ? "warn" : "fire");
 
 function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
   const { isAuthenticated } = useConvexAuth();
@@ -176,54 +215,60 @@ function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
 
   return (
     <header className="hero">
-      <div className="hero-copy">
+      <Embers />
+      <div className="hero-inner">
         <p className="badge"><i className="dot" /> Convex Build Break · Week 1</p>
         <h1 className="h1">
-          Your repo.<br />
-          <span className="ember">Roasted.</span><br />
-          Then fixed.
+          <span className="line"><span className="word">Your</span> <span className="word serif">repo,</span></span>
+          <span className="line"><span className="word ember">roasted.</span></span>
+          <span className="line"><span className="word serif">Then</span> <span className="word">fixed.</span></span>
         </h1>
-        <p className="lede">
-          Paste a public GitHub repo. An agent runs it in a sandbox, roasts it out loud and ships one real fix that
-          review agents check before it merges.
-        </p>
-        <form className="omni" onSubmit={submit}>
-          <label className="field">
-            <GitHubIcon />
-            <input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="github.com/owner/repo"
-              aria-label="GitHub repo URL"
-              spellCheck={false}
-            />
-          </label>
-          <button className="btn fire" disabled={!url.trim() || busy}>
-            {busy ? "Lighting…" : signedIn ? "Roast it" : "Sign in & roast"}
-          </button>
-        </form>
-        {err && <p className="err">{err}</p>}
-        <div className="opts">
-          <span>Roast me in</span>
-          <div className="seg" role="radiogroup" aria-label="Roast language">
-            <button type="button" role="radio" aria-checked={lang === "en"} className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>
-              English
-            </button>
-            <button type="button" role="radio" aria-checked={lang === "hi"} className={lang === "hi" ? "on deva" : "deva"} onClick={() => setLang("hi")}>
-              हिन्दी
-            </button>
+        <div className="hero-foot">
+          <p className="lede">
+            Paste a public GitHub repo. An agent runs it in a sandbox, roasts it out loud and ships one real fix that
+            review agents check before it merges.
+          </p>
+          <div className="hero-form">
+            <form className="omni" onSubmit={submit}>
+              <label className="field">
+                <GitHubIcon />
+                <input
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="github.com/owner/repo"
+                  aria-label="GitHub repo URL"
+                  spellCheck={false}
+                />
+              </label>
+              <button className="btn fire" disabled={!url.trim() || busy}>
+                {busy ? "Lighting…" : signedIn ? "Roast it" : "Sign in & roast"}
+              </button>
+            </form>
+            {err && <p className="err" role="alert">{err}</p>}
+            <div className="opts">
+              <div className="seg" role="radiogroup" aria-label="Roast language">
+                <button type="button" role="radio" aria-checked={lang === "en"} className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>
+                  English
+                </button>
+                <button type="button" role="radio" aria-checked={lang === "hi"} className={lang === "hi" ? "on deva" : "deva"} onClick={() => setLang("hi")}>
+                  हिन्दी
+                </button>
+              </div>
+              <span className="samples">
+                Try{" "}
+                {SAMPLES.map((s) => (
+                  <button key={s} type="button" className="chip" onClick={() => setUrl(`https://github.com/${s}`)}>
+                    {s}
+                  </button>
+                ))}
+              </span>
+            </div>
           </div>
         </div>
-        <p className="samples">
-          Try{" "}
-          {SAMPLES.map((s) => (
-            <button key={s} type="button" className="chip" onClick={() => setUrl(`https://github.com/${s}`)}>
-              {s}
-            </button>
-          ))}
-        </p>
       </div>
-      <DemoReport />
+      <a className="scroll-cue" href="#cook" aria-label="Scroll to the demo">
+        <span />
+      </a>
     </header>
   );
 }
@@ -231,7 +276,7 @@ function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
 /** The landing demo is real OpenUI: a sample report streamed into the same Renderer the app uses. */
 function DemoReport() {
   const [n, setN] = useState(0);
-  const reduce = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches, []);
+  const reduce = useMemo(() => reducedMotion(), []);
   useEffect(() => {
     if (reduce) return setN(REPORT_EXAMPLE.length);
     if (n >= REPORT_EXAMPLE.length) {
@@ -273,21 +318,21 @@ function Numbers({ list }: { list: Row[] }) {
   const served = list.filter((r) => r.status === "done");
   const scored = list.filter((r) => typeof r.score === "number");
   const avg = scored.length ? Math.round(scored.reduce((a, r) => a + (r.score ?? 0), 0) / scored.length) : null;
-  const items = [
-    [String(list.length), "repos on the grill"],
-    [String(served.length), "roasts served"],
-    [String(list.filter((r) => r.mergeable).length), "fixes passed review"],
-    [avg === null ? "–" : String(avg), "average health score"],
+  const items: [number | null, string][] = [
+    [list.length, "repos on the grill"],
+    [served.length, "roasts served"],
+    [list.filter((r) => r.mergeable).length, "fixes passed review"],
+    [avg, "average health"],
   ];
   return (
-    <div className="numbers">
+    <dl className="numbers">
       {items.map(([v, l]) => (
         <div key={l}>
-          <b>{v}</b>
-          <span>{l}</span>
+          <dt>{l}</dt>
+          <dd><CountUp value={v} /></dd>
         </div>
       ))}
-    </div>
+    </dl>
   );
 }
 
@@ -296,19 +341,22 @@ function Feed({ list, onOpen }: { list: Row[] | undefined; onOpen: (id: Id<"roas
   if (!list.length) return <p className="empty">The grill is cold. Be the first to roast a repo.</p>;
   return (
     <div className="feed">
-      {list.map((r) => (
-        <button key={r._id} className="card" onClick={() => onOpen(r._id)}>
-          <div className="card-top">
-            <ScoreRing score={r.score} size={46} />
-            <StatusPill status={r.status} />
-          </div>
-          <b className="repo">{repoName(r.repoUrl)}</b>
-          <p className="verdict">{r.verdict ?? r.step}</p>
-          <span className="meta">
-            {r.userName} · {timeAgo(r._creationTime)}
-            {r.lang === "hi" ? " · हिन्दी" : ""}
-          </span>
-        </button>
+      {list.map((r, i) => (
+        <Reveal key={r._id} delay={Math.min(i, 6) * 50}>
+          <button className={`card tone-${tone(r.score)}`} onClick={() => onOpen(r._id)}>
+            <div className="card-top">
+              <ScoreRing score={r.score} size={46} />
+              <StatusPill status={r.status} />
+            </div>
+            <b className="repo">{repoName(r.repoUrl)}</b>
+            <p className="verdict">{r.verdict ?? r.step}</p>
+            <span className="meta">
+              {r.userName} · {timeAgo(r._creationTime)}
+              {r.lang === "hi" ? " · हिन्दी" : ""}
+              {r.mergeable ? " · fix passed review" : ""}
+            </span>
+          </button>
+        </Reveal>
       ))}
     </div>
   );

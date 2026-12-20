@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Reveal } from "./motion";
 
 export function Flame({ size = 22 }: { size?: number }) {
   return (
@@ -65,8 +66,8 @@ export function Diff({ text }: { text: string }) {
 export function Section({ id, eyebrow, title, children }: { id?: string; eyebrow: string; title: ReactNode; children: ReactNode }) {
   return (
     <section id={id} className="block">
-      <p className="eyebrow">{eyebrow}</p>
-      <h2 className="h2">{title}</h2>
+      <Reveal as="p" className="eyebrow">{eyebrow}</Reveal>
+      <Reveal><h2 className="h2">{title}</h2></Reveal>
       {children}
     </section>
   );

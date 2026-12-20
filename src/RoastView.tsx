@@ -32,7 +32,7 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
     <main className="view">
       <button className="link back" onClick={onBack}>← All roasts</button>
       <header className="vhead">
-        <ScoreRing score={r.score} size={78} />
+        <ScoreRing score={r.score} size={96} />
         <div>
           <a className="vrepo" href={r.repoUrl} target="_blank" rel="noreferrer">{repoName(r.repoUrl)}</a>
           <h1 className="h3">{r.verdict ?? r.step}</h1>
@@ -70,7 +70,7 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
           )}
 
           {r.report ? (
-            <div className="report-wrap">
+            <div className="report-wrap" lang={r.lang === "hi" ? "hi" : undefined}>
               <Renderer library={roastLibrary} response={r.report} isStreaming={!r.reportDone} />
             </div>
           ) : r.roastText ? (
