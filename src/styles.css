@@ -334,3 +334,11 @@ code { font-family: var(--mono); font-size: 0.85em; background: rgba(255, 220, 1
 
 [lang="hi"] .ou-roast, [lang="hi"] .ou-verdict h3 { font-family: var(--deva); font-style: normal; }
 .ou-roast code { font-style: normal; font-size: 0.72em; vertical-align: 0.1em; color: #ffcf9e; }
+
+/* Page transitions (View Transitions API). The nav and grain stay put; the page lifts out and the next one rises in. */
+.nav { view-transition-name: nav; }
+::view-transition-old(root) { animation: vt-out 0.32s var(--ease) both; }
+::view-transition-new(root) { animation: vt-in 0.55s var(--ease) both; }
+@keyframes vt-out { to { opacity: 0; transform: translateY(-14px) scale(0.985); filter: blur(4px); } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(26px); clip-path: inset(8% 0 0 0 round 24px); } }
+@media (prefers-reduced-motion: reduce) { ::view-transition-old(root), ::view-transition-new(root) { animation: none; } }

@@ -16,6 +16,13 @@ const PIPE = [
 
 export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: () => void }) {
   const r = useLiveQuery(api.roasts.get, { id });
+  // Name the tab after the roast, so a shared or bookmarked page says what it is.
+  useEffect(() => {
+    if (!r) return;
+    const prev = document.title;
+    document.title = `${repoName(r.repoUrl)}${typeof r.score === "number" ? ` · ${r.score}/100` : ""} · Roast and Fix`;
+    return () => void (document.title = prev);
+  }, [r?.repoUrl, r?.score]);
   if (r === undefined) return <main className="view"><div className="skel big" /></main>;
   if (r === null)
     return (

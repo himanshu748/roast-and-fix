@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { useConvexAuth, useMutation } from "convex/react";
 import { httpMutation, useLiveQuery, useSettledAuth } from "./live";
 import { ConvexError } from "convex/values";
@@ -38,8 +39,15 @@ function useRoute(): [Id<"roasts"> | null, (id: Id<"roasts"> | null) => void] {
   const [id, setId] = useState(read);
   useEffect(() => {
     const on = () => {
-      setId(read());
-      window.scrollTo({ top: 0 });
+      const next = read();
+      const swap = () => {
+        flushSync(() => setId(next));
+        window.scrollTo({ top: 0 });
+      };
+      // Page changes cross-fade through the View Transitions API where the browser has it.
+      const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+      if (doc.startViewTransition && !reducedMotion()) doc.startViewTransition(swap);
+      else swap();
     };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
