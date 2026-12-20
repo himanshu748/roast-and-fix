@@ -333,3 +333,4 @@ code { font-family: var(--mono); font-size: 0.85em; background: rgba(255, 220, 1
 }
 
 [lang="hi"] .ou-roast, [lang="hi"] .ou-verdict h3 { font-family: var(--deva); font-style: normal; }
+.ou-roast code { font-style: normal; font-size: 0.72em; vertical-align: 0.1em; color: #ffcf9e; }

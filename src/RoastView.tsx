@@ -2,7 +2,7 @@ import { useLiveQuery } from "./live";
 import { Renderer } from "@openuidev/react-lang";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
-import { roastLibrary } from "./openui/library";
+import { roastLibrary, withCode } from "./openui/library";
 import { useEffect, useRef, useState } from "react";
 import { Diff, ScoreRing, StatusPill, repoName } from "./ui";
 
@@ -71,7 +71,7 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
             </div>
           ) : r.roastText ? (
             <div className="report-wrap">
-              <blockquote className="ou-roast">{r.lang === "hi" && r.roastHindi ? r.roastHindi : r.roastText}</blockquote>
+              <blockquote className="ou-roast">{withCode(r.lang === "hi" && r.roastHindi ? r.roastHindi : r.roastText)}</blockquote>
             </div>
           ) : live ? (
             <div className="report-wrap waiting">

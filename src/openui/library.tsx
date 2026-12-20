@@ -8,6 +8,13 @@ import { z } from "zod/v4";
  * a tidy repo gets a short verdict and one nit.
  */
 
+/** Turns `backticked` words in agent text into inline code. */
+export function withCode(text: string) {
+  return text.split(/(`[^`\n]+`)/g).map((part, i) =>
+    part.startsWith("`") && part.endsWith("`") && part.length > 2 ? <code key={i}>{part.slice(1, -1)}</code> : part,
+  );
+}
+
 const tone = z.enum(["fire", "warn", "good", "info"]);
 
 const Verdict = defineComponent({
@@ -39,7 +46,7 @@ const Roast = defineComponent({
   name: "Roast",
   description: "The roast itself as a quote. 3-6 punchy sentences, specific to this code.",
   props: z.object({ text: z.string() }),
-  component: ({ props }) => <blockquote className="ou-roast">{props.text}</blockquote>,
+  component: ({ props }) => <blockquote className="ou-roast">{withCode(props.text)}</blockquote>,
 });
 
 const Stat = defineComponent({
