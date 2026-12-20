@@ -45,3 +45,10 @@ Built for Convex Build Break, Week 1 (Dec 14 to Dec 20, 2026), and DEV's Sentry 
 - Fixes that change a link are skipped now. One run "fixed" a CI badge by pointing it at a repo that doesn't exist.
 - Fix explanations are cut to two sentences, so the agent's working notes never reach the page.
 - Result: `jonschlinkert/is-glob` got a roast (72/100), a `.gitignore` fix and Change #1 on Entire, scored by the review agents.
+
+## Dec 20: what Sentry Agent Tracing showed
+
+- One "run" in Sentry's Agents view had 13 model calls and 72K tokens, which the 4 turn cap makes impossible. It was three roasts in one trace: Convex keeps the Node process warm and spans without a parent shared one trace id. Every action now runs in `Sentry.withIsolationScope` + `Sentry.startNewTrace`.
+- The agent's AI spans showed `list_files` and `read_file README.md` on things already in its first message, each costing a full extra turn (input 3K → 3.1K → 8.1K). The tool layer now answers "already in your context" for those, and tags the span.
+- The report stream sat silent for 2.14 minutes on one model before sending all 313 tokens. It now gets 20 seconds to send a first chunk, then moves to the next model, and records time to first token.
+- The agent span now names the model that actually ran, and the report span carries its input.
