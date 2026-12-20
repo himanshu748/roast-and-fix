@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gemini-flash-lite-latest, gemini-flash-latest (fallback), assemblyai-tts-1-1
 - **Started:** 2026-12-16T09:07:31Z
-- **Last updated:** 2026-12-19T19:05:00Z
+- **Last updated:** 2026-12-20T02:55:00Z
 
 ## Partner evidence
 
@@ -46,3 +46,6 @@ Got the Entire step working. Turned on auto-merge and the Findings gate on the r
 
 ### 2026-12-19 - 3e87a98
 Verified end to end on jonschlinkert/is-glob: roast 72/100, voice, a .gitignore fix, Entire Change #1 with the findings gate passed and auto-merge on. Build log for Dec 18 and 19 (`BUILD_LOG.md`).
+
+### 2026-12-20 - 04cde8e to f48001d
+Redesign: full-bleed hero with a canvas ember field that leans toward the pointer, a ticker of real verdicts from the live feed, a sticky "watch one cook" section with the streaming OpenUI demo, count-up stats, chapter list, a custom voice player and a big wordmark footer. Respects reduced motion. Fixes that only change whitespace are skipped now (`src/App.tsx`, `src/motion.tsx`, `src/RoastView.tsx`, `src/styles.css`, `convex/pipeline.ts`).
