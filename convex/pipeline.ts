@@ -4,7 +4,7 @@ import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { initSentry } from "../server/sentry";
+import { initSentry, inOwnTrace } from "../server/sentry";
 import { RoastSandbox, WORKDIR } from "../server/sandbox";
 import { roastRepo, scrubPeople, tidyExplanation } from "../server/agent";
 import { speak } from "../server/tts";
@@ -58,7 +58,7 @@ async function checkFix(box: RoastSandbox, path: string, next: string): Promise<
 
 export const run = internalAction({
   args: { roastId: v.id("roasts") },
-  handler: async (ctx, { roastId }) => {
+  handler: (ctx, { roastId }) => inOwnTrace(async () => {
     const Sentry = initSentry();
     const say = (step: string, status?: "running" | "reviewing" | "done" | "failed", error?: string) =>
       ctx.runMutation(internal.roasts.progress, { id: roastId, step, status, error });
@@ -198,12 +198,12 @@ export const run = internalAction({
       },
     );
     await Sentry.flush(5000);
-  },
+  }),
 });
 
 export const finish = internalAction({
   args: { roastId: v.id("roasts"), lang: v.union(v.literal("en"), v.literal("hi")), roast: v.any(), checks: v.string() },
-  handler: async (ctx, { roastId, lang, roast: result, checks }) => {
+  handler: (ctx, { roastId, lang, roast: result, checks }) => inOwnTrace(async () => {
     const Sentry = initSentry();
     const roast = await ctx.runQuery(internal.roasts.getInternal, { id: roastId });
     if (!roast) return;
@@ -231,12 +231,12 @@ export const finish = internalAction({
       }
     });
     await Sentry.flush(5000);
-  },
+  }),
 });
 
 export const pollTrail = internalAction({
   args: { roastId: v.id("roasts"), attempt: v.number() },
-  handler: async (ctx, { roastId, attempt }) => {
+  handler: (ctx, { roastId, attempt }) => inOwnTrace(async () => {
     const Sentry = initSentry();
     const roast = await ctx.runQuery(internal.roasts.getInternal, { id: roastId as Id<"roasts"> });
     if (!roast?.trailNumber) return;
@@ -260,5 +260,5 @@ export const pollTrail = internalAction({
       if (attempt < 20) await ctx.scheduler.runAfter(60_000, internal.pipeline.pollTrail, { roastId, attempt: attempt + 1 });
     }
     await Sentry.flush(3000);
-  },
+  }),
 });

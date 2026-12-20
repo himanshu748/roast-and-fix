@@ -15,4 +15,17 @@ export function initSentry() {
   return Sentry;
 }
 
+/**
+ * Runs one Convex action in a trace of its own.
+ *
+ * Convex keeps the Node process warm between actions, and nothing in it is an HTTP server
+ * that Sentry instruments, so every span without a parent fell back to the same scope and
+ * the same trace id. Sentry then showed three separate roasts as one 7.5 minute "run" with
+ * 13 model calls. A fresh isolation scope and a new trace per action keeps each roast apart.
+ */
+export function inOwnTrace<T>(fn: () => Promise<T>): Promise<T> {
+  initSentry();
+  return Sentry.withIsolationScope(() => Sentry.startNewTrace(fn));
+}
+
 export { Sentry };

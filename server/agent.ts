@@ -16,7 +16,7 @@ export type RoastResult = {
 const SYSTEM = `You are the Roast and Fix agent. A developer pasted a public GitHub repo.
 1. You already have the file list, the README, the manifest, the main source file and the check output below. Read at most two more files with the tools, and only if you need them. A line saying a file was cut by the tool means the file goes on: that is never a bug to roast or fix.
 2. Roast it like a friendly Indian stand-up comic: funny, specific to THIS code, no slurs, no profanity. Roast the code, never a person: don't name or joke about the author, maintainers or users. No jokes about anyone's love life, looks, family or job. Roast the code only: never mention who wrote it or how many packages they publish.
-3. Pick exactly ONE small, safe, real improvement you can make by rewriting a single text file: a bug, a missing input check, a wrong or broken README example, a typo in docs, or a missing .gitignore entry. Read the whole file with read_file first, and pick a file under 12,000 characters. The fix must change something that matters: never only reorder, reformat or move lines, and never add a line that is already in the file. If nothing qualifies, fix a real typo or unclear sentence in the README.
+3. Pick exactly ONE small, safe, real improvement you can make by rewriting a single text file: a bug, a missing input check, a wrong or broken README example, a typo in docs, or a missing .gitignore entry. Read the whole file first (a file shown whole above counts as read, so don't fetch it again), and pick a file under 12,000 characters. The fix must change something that matters: never only reorder, reformat or move lines, and never add a line that is already in the file. If nothing qualifies, fix a real typo or unclear sentence in the README.
 4. Call submit_roast once. new_content must be the COMPLETE new file content, not a diff. Keep the rest of the file byte-for-byte the same.
 roast_english: 4-6 punchy sentences, under 600 characters, so a voice can read it aloud.
 score: 0-100 for code health. verdict: a 3-6 word headline.`;
@@ -90,6 +90,25 @@ function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
 }
 
+/**
+ * What the pipeline already pasted into the first message: the file list (if it wasn't cut)
+ * and every file shown whole. Sentry's AI spans showed the agent calling list_files and
+ * read_file on README.md anyway, and each of those calls re-sent the whole growing
+ * conversation, so one run went 3K -> 3.1K -> 8.1K input tokens for nothing new.
+ */
+export function alreadyGiven(context: string) {
+  const files = new Set<string>();
+  let fullList = false;
+  for (const part of context.split(/^== /m).slice(1)) {
+    const nl = part.indexOf("\n");
+    const head = (nl < 0 ? part : part.slice(0, nl)).trim();
+    const body = nl < 0 ? "" : part.slice(nl + 1);
+    if (head === "files") fullList = body.trim().split("\n").length < 200;
+    else if (!body.includes("[cut by the tool")) files.add(head.replace(/^\.\//, ""));
+  }
+  return { files, fullList };
+}
+
 async function runTool(box: RoastSandbox, name: string, args: any): Promise<string> {
   switch (name) {
     case "list_files": {
@@ -133,8 +152,9 @@ export async function roastRepo(
   const system = lang === "hi" ? SYSTEM + HINDI : SYSTEM;
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
-  let model = process.env.GEMINI_MODEL ?? "gemini-flash";
+  let model = process.env.GEMINI_MODEL ?? "auto";
   const usage = { input: 0, output: 0 };
+  const given = alreadyGiven(context);
   const contents: Content[] = [
     {
       role: "user",
@@ -194,6 +214,9 @@ export async function roastRepo(
             const res = call.res;
             model = call.model;
             span.setAttribute("gen_ai.request.model", model);
+            // The agent span was opened before the fallback picked a model, so it said "gemini-flash"
+            // while every chat under it ran on something else. Keep it honest.
+            agentSpan.setAttributes({ "gen_ai.request.model": model, "gen_ai.response.model": model });
             if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
             const json = (await res.json()) as any;
             const inTok = json.usageMetadata?.promptTokenCount ?? 0;
@@ -252,6 +275,19 @@ export async function roastRepo(
               },
             },
             async (span) => {
+              const path = String(args?.path ?? "").replace(/^\.\//, "");
+              const dir = String(args?.dir ?? "").replace(/^\.?\/?$/, "");
+              const dupe =
+                (name === "read_file" && given.files.has(path)) || (name === "list_files" && !dir && given.fullList);
+              span.setAttribute("roast.tool.already_in_context", dupe);
+              if (dupe) {
+                const out =
+                  name === "list_files"
+                    ? "The full file list is already in the first message. Use it."
+                    : `${path} is already in the first message, whole. Use that copy; it counts as read.`;
+                span.setAttribute("gen_ai.tool.call.result", out);
+                return out;
+              }
               await onStep(describe(name, args));
               const out = await withTimeout(runTool(box, name, args), 45_000, `${name} took too long`).catch(
                 (e: Error) => `Tool failed: ${e.message}`,

@@ -8,6 +8,8 @@ import { OPENUI_REPORT_PROMPT } from "./openuiPrompt";
  * stream it. onChunk gets the full text so far; the caller throttles saves so
  * the browser renders the report while it is still being written.
  */
+const FIRST_CHUNK_MS = 20_000;
+
 export async function streamReport(
   input: { repoUrl: string; lang: "en" | "hi"; roast: unknown; checks: string },
   onChunk: (textSoFar: string) => Promise<unknown>,
@@ -26,25 +28,55 @@ export async function streamReport(
         "gen_ai.provider.name": "gcp.gemini",
         "gen_ai.agent.name": "Roast and Fix report designer",
         "gen_ai.request.stream": true,
+        "gen_ai.input.messages": JSON.stringify([{ role: "user", parts: [{ type: "text", content: user.slice(0, 2000) }] }]),
       },
     },
     async (span) => {
-      const { res, model } = await gemini(key, "streamGenerateContent", {
-        systemInstruction: { parts: [{ text: OPENUI_REPORT_PROMPT }] },
-        contents: [{ role: "user", parts: [{ text: user }] }],
-        generationConfig: { temperature: 0.6 },
+      // Sentry showed this stream sitting silent for 2+ minutes on one model and then dumping all
+      // 313 tokens at once (55s on average, 2.14 min at worst). A stream that hasn't said a word
+      // in FIRST_CHUNK_MS is dropped for the next model instead of holding the report hostage.
+      const started = Date.now();
+      const slow: string[] = [];
+      let model = "";
+      let reader!: ReadableStreamDefaultReader<Uint8Array>;
+      let first: ReadableStreamReadResult<Uint8Array> | undefined;
+      for (let attempt = 0; attempt < 3 && !first; attempt++) {
+        const body = {
+          systemInstruction: { parts: [{ text: OPENUI_REPORT_PROMPT }] },
+          contents: [{ role: "user", parts: [{ text: user }] }],
+          generationConfig: { temperature: 0.6 },
+        };
+        // If skipping the slow ones leaves no model, a slow answer still beats no report.
+        const call = await gemini(key, "streamGenerateContent", body, () => {}, slow).catch((e) =>
+          slow.length ? gemini(key, "streamGenerateContent", body) : Promise.reject(e),
+        );
+        model = call.model;
+        const res = call.res;
+        if (!res.ok || !res.body) throw new Error(`Gemini stream ${res.status}: ${(await res.text()).slice(0, 300)}`);
+        reader = res.body.getReader();
+        const timer = new Promise<"slow">((r) => setTimeout(() => r("slow"), FIRST_CHUNK_MS));
+        const got = await Promise.race([reader.read(), timer]);
+        if (got === "slow" && attempt < 2) {
+          slow.push(model);
+          reader.cancel().catch(() => {});
+          continue;
+        }
+        first = got === "slow" ? await reader.read() : got;
+      }
+      span.setAttributes({
+        "gen_ai.request.model": model,
+        "gen_ai.response.model": model,
+        "gen_ai.response.time_to_first_token": (Date.now() - started) / 1000,
+        "roast.report.skipped_slow_models": slow.join(",") || "none",
       });
-      span.setAttribute("gen_ai.request.model", model);
-      if (!res.ok || !res.body) throw new Error(`Gemini stream ${res.status}: ${(await res.text()).slice(0, 300)}`);
 
-      const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
       let text = "";
       const usage = { input: 0, output: 0 };
       let lastSave = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
+      for (let chunk = first!; ; chunk = await reader.read()) {
+        const { done, value } = chunk;
         if (done) break;
         buf += decoder.decode(value, { stream: true });
         let nl: number;

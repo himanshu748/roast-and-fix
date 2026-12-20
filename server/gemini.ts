@@ -49,9 +49,10 @@ export async function gemini(
   method: "generateContent" | "streamGenerateContent",
   body: any,
   note: (msg: string) => unknown = () => {},
+  avoid: string[] = [],
 ) {
   const list = await models(key);
-  const live = list.filter((m) => !dead.has(m));
+  const live = list.filter((m) => !dead.has(m) && !avoid.includes(m));
   const order = sticky && live.includes(sticky) ? [sticky, ...live.filter((m) => m !== sticky)] : live;
   let last = "";
 
