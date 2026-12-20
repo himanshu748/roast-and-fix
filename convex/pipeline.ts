@@ -45,6 +45,9 @@ async function checkFix(box: RoastSandbox, path: string, next: string): Promise<
     return next.length > 20_000 ? "the new file is too big" : null; // a new file, e.g. a missing .gitignore
   }
   if (before.length > 12_000) return `${path} is too big to rewrite safely`;
+  // A fix that only adds a newline or moves spaces around isn't a fix.
+  const squash = (t: string) => t.replace(/\s+/g, " ").trim();
+  if (squash(before) === squash(next)) return "it only changed whitespace";
   if (next.trim().length < before.trim().length * 0.6) return `the rewrite would delete most of ${path}`;
   // A link that changes is almost always the agent guessing; a working URL is worth more than a "fix".
   const urls = (t: string) => new Set(t.match(/https?:\/\/[^\s)>\]"'`]+/g) ?? []);
