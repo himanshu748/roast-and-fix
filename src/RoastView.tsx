@@ -3,6 +3,7 @@ import { Renderer } from "@openuidev/react-lang";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { roastLibrary } from "./openui/library";
+import { useEffect, useRef, useState } from "react";
 import { Diff, ScoreRing, StatusPill, repoName } from "./ui";
 
 const PIPE = [
@@ -62,12 +63,7 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
 
       <div className="vgrid">
         <div className="vmain">
-          {r.audioUrl && (
-            <div className="player">
-              <span>Hear it {r.lang === "hi" ? "in Hindi" : "out loud"}</span>
-              <audio controls src={r.audioUrl} />
-            </div>
-          )}
+          {r.audioUrl && <Player src={r.audioUrl} label={r.lang === "hi" ? "Hear it in Hindi" : "Hear it out loud"} />}
 
           {r.report ? (
             <div className="report-wrap" lang={r.lang === "hi" ? "hi" : undefined}>
@@ -133,5 +129,73 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
         </aside>
       </div>
     </main>
+  );
+}
+
+/** A custom audio player: one big button, a scrubbable bar and bars that move while it plays. */
+function Player({ src, label }: { src: string; label: string }) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [t, setT] = useState(0);
+  const [d, setD] = useState(0);
+  useEffect(() => {
+    const a = audio.current;
+    if (!a) return;
+    const time = () => setT(a.currentTime);
+    const meta = () => setD(Number.isFinite(a.duration) ? a.duration : 0);
+    const end = () => setPlaying(false);
+    a.addEventListener("timeupdate", time);
+    a.addEventListener("loadedmetadata", meta);
+    a.addEventListener("durationchange", meta);
+    a.addEventListener("ended", end);
+    return () => {
+      a.removeEventListener("timeupdate", time);
+      a.removeEventListener("loadedmetadata", meta);
+      a.removeEventListener("durationchange", meta);
+      a.removeEventListener("ended", end);
+    };
+  }, []);
+  const toggle = () => {
+    const a = audio.current;
+    if (!a) return;
+    if (a.paused) a.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    else {
+      a.pause();
+      setPlaying(false);
+    }
+  };
+  const fmt = (x: number) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+  return (
+    <div className={playing ? "player on" : "player"}>
+      <audio ref={audio} src={src} preload="metadata" />
+      <button className="play" onClick={toggle} aria-label={playing ? "Pause the roast" : "Play the roast"}>
+        {playing ? (
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
+        ) : (
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z" /></svg>
+        )}
+      </button>
+      <div className="pl-body">
+        <div className="pl-top">
+          <span>{label}</span>
+          <span className="bars" aria-hidden="true">{Array.from({ length: 14 }, (_, i) => <i key={i} style={{ animationDelay: `${(i * 97) % 600}ms` }} />)}</span>
+          <time>{fmt(t)} / {fmt(d)}</time>
+        </div>
+        <input
+          className="scrub"
+          type="range"
+          min={0}
+          max={d || 0}
+          step={0.1}
+          value={t}
+          aria-label="Seek"
+          onChange={(e) => {
+            const a = audio.current;
+            if (a) a.currentTime = Number(e.target.value);
+          }}
+          style={{ ["--pct" as string]: d ? `${(t / d) * 100}%` : "0%" }}
+        />
+      </div>
+    </div>
   );
 }

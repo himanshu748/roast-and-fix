@@ -43,8 +43,8 @@ code { font-family: var(--mono); font-size: 0.85em; background: rgba(255, 220, 1
 @keyframes grain { 0% { transform: translate(0, 0); } 20% { transform: translate(-3%, 2%); } 40% { transform: translate(2%, -4%); } 60% { transform: translate(-4%, 1%); } 80% { transform: translate(3%, 3%); } 100% { transform: translate(0, 0); } }
 
 /* Nav */
-.nav { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 24px; padding: 14px clamp(16px, 3vw, 32px);
-  background: linear-gradient(to bottom, rgba(12, 10, 8, 0.85), rgba(12, 10, 8, 0)); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.nav { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 24px; padding: 14px clamp(16px, 3vw, 32px); border-bottom: 1px solid transparent; transition: background 0.3s, border-color 0.3s; }
+.nav.scrolled { background: rgba(12, 10, 8, 0.78); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); border-bottom-color: var(--line); }
 .brand { display: inline-flex; align-items: center; gap: 6px; font: 800 1.15rem/1 var(--display); letter-spacing: -0.03em; text-decoration: none; }
 .brand i { font: italic 400 1.3rem/1 var(--serif); color: var(--hot); margin: 0 1px; }
 .navlinks { display: flex; gap: 26px; margin-left: auto; }
@@ -87,7 +87,7 @@ code { font-family: var(--mono); font-size: 0.85em; background: rgba(255, 220, 1
 .h1 .line:nth-child(3) .word { animation-delay: 0.16s; }
 @keyframes rise-word { from { transform: translateY(105%); } }
 .serif, .h1 .serif { font: italic 400 1.04em/0.86 var(--serif); letter-spacing: -0.02em; }
-.ember { background: var(--ember); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 8px 40px rgba(255, 90, 30, 0.35)); background-size: 200% 100%; animation: rise-word 1.1s var(--ease) both, sear 6s ease-in-out 1.2s infinite alternate; }
+.ember { background: var(--ember); -webkit-background-clip: text; background-clip: text; color: transparent; background-size: 200% 100%; text-shadow: none; animation: rise-word 1.1s var(--ease) both, sear 6s ease-in-out 1.2s infinite alternate; }
 @keyframes sear { to { background-position: 100% 0; } }
 .hero-foot { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: clamp(24px, 5vw, 80px); align-items: end; animation: fade-up 1s var(--ease) 0.35s both; }
 @keyframes fade-up { from { opacity: 0; transform: translateY(16px); } }
@@ -211,8 +211,8 @@ code { font-family: var(--mono); font-size: 0.85em; background: rgba(255, 220, 1
 .foot-row p { margin: 0; flex: 1; min-width: 240px; }
 .foot-row a { display: inline-flex; gap: 6px; align-items: center; color: var(--mut); text-decoration: none; }
 .foot-row a:hover { color: var(--fg); }
-.wordmark { font: 900 clamp(4rem, 19vw, 18rem)/0.78 var(--display); letter-spacing: -0.07em; text-align: center; margin: 0 -2vw -0.12em; color: transparent; -webkit-text-stroke: 1px rgba(255, 220, 190, 0.14); user-select: none; white-space: nowrap; }
-.wordmark i { font: italic 400 1.04em var(--serif); -webkit-text-stroke: 0; background: var(--ember); -webkit-background-clip: text; background-clip: text; color: transparent; padding: 0 0.04em; }
+.wordmark { font: 900 clamp(4rem, 19vw, 18rem)/0.78 var(--display); letter-spacing: -0.07em; text-align: center; margin: 0 -2vw -0.12em; color: rgba(255, 220, 190, 0.055); user-select: none; white-space: nowrap; }
+.wordmark i { font: italic 400 1.04em var(--serif); background: var(--ember); -webkit-background-clip: text; background-clip: text; color: transparent; padding: 0 0.04em; }
 
 /* Score ring and pills */
 .ring { --c: var(--dim); position: relative; border-radius: 50%; display: grid; place-items: center; flex: none;
@@ -250,9 +250,20 @@ code { font-family: var(--mono); font-size: 0.85em; background: rgba(255, 220, 1
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; }
 .panel h3 { margin: 0 0 10px; font: 700 1.05rem var(--display); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .muted { color: var(--mut); }
-.player { display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 18px; background: linear-gradient(90deg, rgba(255, 90, 30, 0.14), rgba(255, 193, 77, 0.06)); border: 1px solid rgba(255, 140, 60, 0.3); border-radius: var(--r); flex-wrap: wrap; }
-.player span { font-weight: 600; font-size: 0.93rem; }
-.player audio { flex: 1; min-width: 220px; height: 38px; }
+.player { display: flex; align-items: center; gap: 16px; padding: 14px 18px 14px 14px; background: linear-gradient(90deg, rgba(255, 90, 30, 0.16), rgba(255, 193, 77, 0.05)); border: 1px solid rgba(255, 140, 60, 0.3); border-radius: 999px; }
+.play { flex: none; width: 52px; height: 52px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center; background: var(--ember); color: #1a0a02; box-shadow: 0 10px 30px -8px rgba(255, 90, 30, 0.8); transition: transform 0.2s var(--ease); }
+.play:hover { transform: scale(1.06); }
+.pl-body { flex: 1; min-width: 0; display: grid; gap: 8px; }
+.pl-top { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 0.93rem; }
+.pl-top time { margin-left: auto; font: 0.8rem var(--mono); color: var(--mut); }
+.bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 16px; }
+.bars i { width: 3px; height: 4px; border-radius: 2px; background: #ff8a3d; opacity: 0.5; }
+.player.on .bars i { animation: eq 0.7s ease-in-out infinite alternate; opacity: 1; }
+@keyframes eq { to { height: 16px; } }
+.scrub { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; border-radius: 4px; cursor: pointer; background: linear-gradient(90deg, #ff7a1a var(--pct), rgba(255, 220, 190, 0.14) var(--pct)); }
+.scrub::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); border: 0; }
+.scrub::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--fg); border: 0; }
+@media (max-width: 520px) { .bars { display: none; } .player { border-radius: 22px; } }
 .report-wrap { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 20px; }
 .report-wrap.waiting { color: var(--mut); text-align: center; padding: 60px 20px; }
 .fold { color: var(--mut); padding: 0 4px; }

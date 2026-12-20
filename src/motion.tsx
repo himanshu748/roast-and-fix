@@ -154,7 +154,7 @@ export function CountUp({ value }: { value: number | null }) {
     const from = n;
     let raf = 0;
     const step = (t: number) => {
-      const k = Math.min(1, (t - start) / 1100);
+      const k = Math.max(0, Math.min(1, (t - start) / 1100));
       setN(Math.round(from + (value - from) * (1 - Math.pow(1 - k, 3))));
       if (k < 1) raf = requestAnimationFrame(step);
     };

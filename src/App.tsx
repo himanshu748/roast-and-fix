@@ -51,12 +51,19 @@ export default function App() {
   const { isAuthenticated, isLoading } = useSettledAuth();
   const { signIn, signOut, user } = useAuth();
   const [route, go] = useRoute();
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 24);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
 
   return (
     <div className="app">
       <div className="grain" aria-hidden="true" />
       <a className="skip" href="#main">Skip to content</a>
-      <nav className="nav">
+      <nav className={scrolled ? "nav scrolled" : "nav"}>
         <a href="#/" className="brand" onClick={() => go(null)} aria-label="Roast and Fix, home">
           <Flame /> <span className="w">Roast</span><i>&amp;</i><span className="w">Fix</span>
         </a>
@@ -266,9 +273,6 @@ function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
           </div>
         </div>
       </div>
-      <a className="scroll-cue" href="#cook" aria-label="Scroll to the demo">
-        <span />
-      </a>
     </header>
   );
 }
