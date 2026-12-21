@@ -52,3 +52,9 @@ Built for Convex Build Break, Week 1 (Dec 14 to Dec 20, 2026), and DEV's Sentry 
 - The agent's AI spans showed `list_files` and `read_file README.md` on things already in its first message, each costing a full extra turn (input 3K → 3.1K → 8.1K). The tool layer now answers "already in your context" for those, and tags the span.
 - The report stream sat silent for 2.14 minutes on one model before sending all 313 tokens. It now gets 20 seconds to send a first chunk, then moves to the next model, and records time to first token.
 - The agent span now names the model that actually ran, and the report span carries its input.
+
+## Dec 21: checking the fixes in Sentry
+
+- After-fix roast (escape-string-regexp): one agent run per trace, duplicate read_file calls answered from context in under 0.3 ms, chat inputs flat at 1.7K to 2.1K tokens.
+- The report step still took 2.52 min. The trace showed `fetch()` itself waiting 150s for Gemini's headers, so the 20s first-chunk timer never started. Fixed by timing the headers too (0897285).
+- Next roast (is-odd): gemini-flash-latest cut at 20.00s, Flash-Lite answered in 1.10s, chat report 21.61s, whole report and voice step 24.82s (was 2.58 min).
