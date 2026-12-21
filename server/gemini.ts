@@ -50,6 +50,8 @@ export async function gemini(
   body: any,
   note: (msg: string) => unknown = () => {},
   avoid: string[] = [],
+  /** Give up on a model whose response headers haven't arrived in this many ms (the body keeps the usual limit). */
+  headersMs?: number,
 ) {
   const list = await models(key);
   const live = list.filter((m) => !dead.has(m) && !avoid.includes(m));
@@ -92,21 +94,27 @@ export async function gemini(
     for (let attempt = 0; attempt < 3; attempt++) {
       const qs = method === "streamGenerateContent" ? "alt=sse&" : "";
       let res: Response;
+      // Sentry showed a stream whose headers took the full 150s: fetch() itself was the wait,
+      // so a timer that starts after fetch resolves never fires. Time the headers here.
+      const early = new AbortController();
+      const headerTimer = headersMs ? setTimeout(() => early.abort(new Error(`no response in ${headersMs / 1000}s`)), headersMs) : undefined;
       try {
         res = await fetch(`${API}/models/${model}:${method}?${qs}key=${key}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(withThinking(model, body, thinking)),
           // A stuck request would otherwise hold the whole roast until Convex's 10 minute action limit.
-          signal: AbortSignal.timeout(method === "streamGenerateContent" ? 150_000 : 90_000),
+          signal: AbortSignal.any([early.signal, AbortSignal.timeout(method === "streamGenerateContent" ? 150_000 : 90_000)]),
         });
       } catch (e) {
+        clearTimeout(headerTimer);
         last = `${model}: ${(e as Error).message}`;
         if (sticky === model) sticky = undefined;
         console.warn("gemini", last);
         await note(`${model} is slow right now, switching models`);
         break; // timeout or network error: try the next model
       }
+      clearTimeout(headerTimer);
       if (res.status === 400 && thinking) {
         const text = await res.text();
         if (/thinking/i.test(text)) {

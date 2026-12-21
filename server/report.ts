@@ -33,8 +33,9 @@ export async function streamReport(
     },
     async (span) => {
       // Sentry showed this stream sitting silent for 2+ minutes on one model and then dumping all
-      // 313 tokens at once (55s on average, 2.14 min at worst). A stream that hasn't said a word
-      // in FIRST_CHUNK_MS is dropped for the next model instead of holding the report hostage.
+      // 313 tokens at once (55s on average, 2.14 min at worst). A model that hasn't answered or said
+      // a word in FIRST_CHUNK_MS is dropped for the next one instead of holding the report hostage.
+      // The first version only timed the body; the Dec 21 trace showed the wait was in the headers.
       const started = Date.now();
       const slow: string[] = [];
       let model = "";
@@ -47,7 +48,12 @@ export async function streamReport(
           generationConfig: { temperature: 0.6 },
         };
         // If skipping the slow ones leaves no model, a slow answer still beats no report.
-        const call = await gemini(key, "streamGenerateContent", body, () => {}, slow).catch((e) =>
+        // gemini() drops a model whose headers take longer than FIRST_CHUNK_MS and says so here.
+        const noteSlow = (msg: string) => {
+          const m = msg.match(/^(\S+) is slow/);
+          if (m && !slow.includes(m[1])) slow.push(m[1]);
+        };
+        const call = await gemini(key, "streamGenerateContent", body, noteSlow, slow, FIRST_CHUNK_MS).catch((e) =>
           slow.length ? gemini(key, "streamGenerateContent", body) : Promise.reject(e),
         );
         model = call.model;
