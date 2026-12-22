@@ -5,6 +5,7 @@ import { ConvexReactClient } from "convex/react";
 import { AuthKitProvider, useAuth } from "@workos-inc/authkit-react";
 import { ConvexProviderWithAuthKit } from "@convex-dev/workos";
 import App from "./App";
+import { SafeWebSocket } from "./safeSocket";
 import "./styles.css";
 
 Sentry.init({
@@ -37,7 +38,9 @@ function useAuthWithTimeout() {
   return { ...auth, isLoading: auth.isLoading && !gaveUp, user: gaveUp ? null : auth.user, getAccessToken: timedToken };
 }
 
-const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
+const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string, {
+  webSocketConstructor: SafeWebSocket as unknown as typeof WebSocket,
+});
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
