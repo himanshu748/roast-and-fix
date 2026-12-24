@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --import tsx --test tests/*.test.ts",
     "build": "vite build",
     "typecheck": "tsc -p convex/tsconfig.json --noEmit && tsc -p tsconfig.app.json --noEmit"
   },

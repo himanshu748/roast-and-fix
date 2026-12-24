@@ -5,14 +5,8 @@ import type { Id } from "../convex/_generated/dataModel";
 import { roastLibrary, withCode } from "./openui/library";
 import { useEffect, useRef, useState } from "react";
 import { Diff, ScoreRing, StatusPill, repoName } from "./ui";
-
-const PIPE = [
-  ["Sandbox", /sandbox|clon|checks/i],
-  ["Roast", /agent|reading/i],
-  ["Report", /report/i],
-  ["Voice", /record|voice/i],
-  ["Fix", /entire|trail|review|shipping|fix/i],
-] as const;
+import { evidenceStages, entireReview, runReceipt } from "./runEvidence";
+import { RunReceiptPanel } from "./RunReceiptPanel";
 
 export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: () => void }) {
   const r = useLiveQuery(api.roasts.get, { id });
@@ -32,9 +26,19 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
     );
 
   const live = r.status === "queued" || r.status === "running" || r.status === "reviewing";
-  // Which pipeline stage the log has reached.
-  const reached = PIPE.reduce((acc, [, re], i) => (r.log.some((l) => re.test(l.msg)) ? i : acc), -1);
-  const finished = r.status === "done";
+  const stages = evidenceStages(r);
+  const review = entireReview(r);
+  const receipt = runReceipt(r);
+  const downloadReceipt = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(receipt, null, 2) + "\n"], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "roast-and-fix-receipt.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   return (
     <main className="view">
@@ -55,15 +59,12 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
       </header>
 
       <ol className="pipe" aria-label="Pipeline progress">
-        {PIPE.map(([name], i) => {
-          const state = r.status === "failed" && i === reached ? "bad" : finished || i < reached ? "done" : i === reached && live ? "now" : "todo";
-          return (
-            <li key={name} className={state}>
-              <i />
-              {name}
-            </li>
-          );
-        })}
+        {stages.map(({ name, state, note }) => (
+          <li key={name} className={state} aria-label={name + ": " + note} title={note}>
+            <i aria-hidden="true" />
+            {name}
+          </li>
+        ))}
       </ol>
       {live && <p className="step"><i className="dot" /> {r.step}</p>}
       {r.error && <p className="err box">{r.error}</p>}
@@ -105,11 +106,9 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
         <aside className="vside">
           <section className="panel">
             <h3>Entire review</h3>
-            {r.trailNumber || r.trailUrl ? (
+            {review.changeRecorded ? (
               <>
-                <p className={`gate-head ${r.mergeable ? "ok" : ""}`}>
-                  {r.mergeable ? "Passed. Auto-merge is on." : "Review agents are scoring the fix…"}
-                </p>
+                <p className={`gate-head ${review.state === "done" ? "ok" : ""}`}>{review.note}</p>
                 <ul className="gates">
                   {(r.gates ?? []).map((g) => (
                     <li key={g.key}>
@@ -122,9 +121,10 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
                 {r.trailUrl && <a className="btn ghost sm" href={r.trailUrl} target="_blank" rel="noreferrer">Open on Entire</a>}
               </>
             ) : (
-              <p className="muted">{r.fixDiff ? "The fix is on its way to Entire." : finished ? "No fix this time." : "Waiting for the fix."}</p>
+              <p className="muted">{review.note}</p>
             )}
           </section>
+          <RunReceiptPanel receipt={receipt} onDownload={downloadReceipt} />
           <details className="panel log">
             <summary>Pipeline log</summary>
             <ul>

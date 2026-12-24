@@ -11,6 +11,7 @@ import { roastLibrary, REPORT_EXAMPLE } from "./openui/library";
 import { Flame, GitHubIcon, ScoreRing, Section, StatusPill, repoName, timeAgo } from "./ui";
 import RoastView from "./RoastView";
 import { CountUp, Embers, Marquee, Reveal, reducedMotion } from "./motion";
+import { featuredRun } from "./runEvidence";
 
 type Lang = "en" | "hi";
 const PENDING = "raf:pending";
@@ -114,6 +115,7 @@ function jump(e: React.MouseEvent, id: string, go: (r: null) => void) {
 
 function Landing({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
   const list = useLiveQuery(api.roasts.list, {});
+  const featured = featuredRun(list ?? []);
   const ticker = (list ?? [])
     .filter((r) => r.verdict && typeof r.score === "number")
     .slice(0, 12)
@@ -125,6 +127,16 @@ function Landing({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
   return (
     <main>
       <Hero onOpen={onOpen} />
+      {featured && (
+        <section className="featured-run" aria-label="Recorded public run">
+          <div>
+            <p className="eyebrow">REAL RUN · NO SIGN-IN REQUIRED</p>
+            <h2>{repoName(featured.repoUrl)}</h2>
+            <p>{featured.mergeable ? "Entire reported the fix mergeable." : "Explore an actual completed roast."} Read the recorded report and see what each stage produced.</p>
+          </div>
+          <button type="button" className="btn ghost" onClick={() => onOpen(featured._id)}>Explore recorded run →</button>
+        </section>
+      )}
       <Marquee items={ticker} label="Latest roasts" />
 
       <section id="cook" className="cook">
@@ -160,7 +172,7 @@ function Landing({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
         </ol>
       </Section>
 
-      <Section id="stack" eyebrow="04 · The stack" title={<>Seven partners, <em>each doing real work.</em></>}>
+      <Section id="stack" eyebrow="04 · The stack" title={<>Seven tools, <em>each doing real work.</em></>}>
         <ul className="stack">
           {STACK.map(([k, v], i) => (
             <Reveal as="li" key={k} delay={i * 40}>

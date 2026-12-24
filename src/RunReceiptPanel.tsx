@@ -1,0 +1,25 @@
+import type { runReceipt } from "./runEvidence";
+
+type Receipt = ReturnType<typeof runReceipt>;
+export function RunReceiptPanel({ receipt, onDownload }: { receipt: Receipt; onDownload: () => void }) {
+  const timing = receipt.timing;
+  return (
+    <section className="panel receipt-panel" aria-labelledby="receipt-heading">
+      <h3 id="receipt-heading">Run receipt</h3>
+      <p className="muted">What this run actually recorded. You can save it without rerunning the agent.</p>
+      <dl>
+        {receipt.stages.map(({ name, note }) => <div key={name}><dt>{name}</dt><dd>{note}</dd></div>)}
+        <div>
+          <dt>Recorded log span</dt>
+          <dd>
+            {timing.recordedSpanMs === null
+              ? "Unavailable"
+              : `${(timing.recordedSpanMs / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} s · ${timing.recordedEvents} events`}
+            <br /><small>Retained events, not total runtime.</small>
+          </dd>
+        </div>
+      </dl>
+      <button type="button" className="btn ghost sm" onClick={onDownload}>Download JSON receipt</button>
+    </section>
+  );
+}

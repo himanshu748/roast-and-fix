@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gemini-flash-lite-latest, gemini-flash-latest (fallback), assemblyai-tts-1-1
 - **Started:** 2026-12-16T09:07:31Z
-- **Last updated:** 2026-12-20T02:55:00Z
+- **Last updated:** 2026-12-24T06:39:21Z
 
 ## Partner evidence
 
@@ -49,3 +49,18 @@ Verified end to end on jonschlinkert/is-glob: roast 72/100, voice, a .gitignore 
 
 ### 2026-12-20 - 04cde8e to f48001d
 Redesign: full-bleed hero with a canvas ember field that leans toward the pointer, a ticker of real verdicts from the live feed, a sticky "watch one cook" section with the streaming OpenUI demo, count-up stats, chapter list, a custom voice player and a big wordmark footer. Respects reduced motion. Fixes that only change whitespace are skipped now (`src/App.tsx`, `src/motion.tsx`, `src/RoastView.tsx`, `src/styles.css`, `convex/pipeline.ts`).
+
+
+### 2026-12-21 - 0897285
+
+Week 2 evidence already in the repository: the report header timeout now starts before the response headers arrive. The following real is-odd run switched model after 20 seconds and completed the report/voice step in 24.82 seconds. See the recorded results and qualifications in [BUILD_LOG.md](BUILD_LOG.md).
+
+### 2026-12-22 - 93941da
+
+Browser fallback fix: when a browser blocks WebSockets, keep the page available by using HTTP rather than letting the page crash.
+
+### 2026-12-24 - Week 2 review candidate (local)
+
+The report page derives stage status from recorded artifacts instead of treating the main action's terminal status as evidence of every parallel step succeeding. It distinguishes a recorded diff, an Entire Change, reported mergeability, and actual merge confirmation. A downloadable JSON receipt contains only structured evidence already needed by the public report; no raw log messages, gate rationale, user identity or audio URL. Retained log timestamps are labeled as a span, not as the total runtime. No new paid service or inference calls are needed to read or download a receipt. The home page can also open an existing completed, scored public run without requiring sign-in or creating a run.
+
+The local test suite checks incomplete reports, failed voice, missing Entire submission, unknown/false/true mergeability, retained timing, export fields and the React receipt panel. The live production version is not changed by this candidate.

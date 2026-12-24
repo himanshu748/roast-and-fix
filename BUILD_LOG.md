@@ -58,3 +58,11 @@ Built for Convex Build Break, Week 1 (Dec 14 to Dec 20, 2026), and DEV's Sentry 
 - After-fix roast (escape-string-regexp): one agent run per trace, duplicate read_file calls answered from context in under 0.3 ms, chat inputs flat at 1.7K to 2.1K tokens.
 - The report step still took 2.52 min. The trace showed `fetch()` itself waiting 150s for Gemini's headers, so the 20s first-chunk timer never started. Fixed by timing the headers too (0897285).
 - Next roast (is-odd): gemini-flash-latest cut at 20.00s, Flash-Lite answered in 1.10s, chat report 21.61s, whole report and voice step 24.82s (was 2.58 min).
+
+
+## Dec 24: evidence users and judges can trust (Week 2 local candidate)
+
+- The existing page marked all pipeline stages as done when the main action finished, even though report and voice run in a separate Convex action. Stage indicators now use stored evidence; incomplete or failed artifacts do not become green simply because the main action stopped.
+- The Entire panel distinguishes a diff from a recorded Change and a mergeability result. It no longer says an unsubmitted diff is “on its way” after a terminal run. A reported mergeable change is not claimed to be merged.
+- The new receipt presents those distinctions in the report itself. A no-sign-in shortcut opens an existing scored, completed run and prefers one with reported Entire mergeability; it makes no new agent call. It exports a small, human-readable JSON evidence record without refreshing the run, calling another service, exporting raw log messages, linking audio, or including user identity. Retained timestamps describe only the recorded span.
+- Local verification: 12 tests (ten state/receipt/selection checks and two React rendering checks). No production deployment, full new live-agent run or new Entire Change is claimed by this work.
