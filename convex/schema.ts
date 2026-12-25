@@ -16,6 +16,24 @@ export const gate = v.object({
   rationale: v.optional(v.string()),
 });
 
+export const testRun = v.object({
+  exit: v.number(),
+  ms: v.number(),
+  passed: v.optional(v.number()),
+  failed: v.optional(v.number()),
+});
+
+/** The repo's own tests, run in the sandbox before the agent's fix and again after it. */
+export const tests = v.object({
+  command: v.optional(v.string()),
+  before: v.optional(testRun),
+  after: v.optional(testRun),
+  note: v.optional(v.string()),
+});
+
+/** A script the agent wrote that failed on the old code and passed on the fixed code. */
+export const check = v.object({ runtime: v.union(v.literal("node"), v.literal("python")), code: v.string() });
+
 export default defineSchema({
   roasts: defineTable({
     userId: v.string(),
@@ -41,6 +59,10 @@ export default defineSchema({
     fixPath: v.optional(v.string()),
     fixExplanation: v.optional(v.string()),
     fixDiff: v.optional(v.string()),
+    tests: v.optional(tests),
+    check: v.optional(check),
+    /** Why earlier fixes in this run were turned down. */
+    refused: v.optional(v.array(v.string())),
     audioId: v.optional(v.id("_storage")),
     trailNumber: v.optional(v.number()),
     trailUrl: v.optional(v.string()),

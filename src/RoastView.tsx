@@ -5,8 +5,9 @@ import type { Id } from "../convex/_generated/dataModel";
 import { roastLibrary, withCode } from "./openui/library";
 import { useEffect, useRef, useState } from "react";
 import { Diff, ScoreRing, StatusPill, repoName } from "./ui";
-import { evidenceStages, entireReview, runReceipt } from "./runEvidence";
+import { evidenceStages, entireReview, proofStory, runReceipt } from "./runEvidence";
 import { RunReceiptPanel } from "./RunReceiptPanel";
+import { ProofPanel } from "./ProofPanel";
 
 export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: () => void }) {
   const r = useLiveQuery(api.roasts.get, { id });
@@ -29,16 +30,10 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
   const stages = evidenceStages(r);
   const review = entireReview(r);
   const receipt = runReceipt(r);
-  const downloadReceipt = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(receipt, null, 2) + "\n"], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "roast-and-fix-receipt.json";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
+  const story = proofStory(r);
+  const downloadReceipt = () => save("roast-and-fix-receipt.json", JSON.stringify(receipt, null, 2) + "\n", "application/json");
+  // Older runs kept only the first 200 lines of a diff, and half a patch doesn't apply.
+  const patch = r.fixDiff?.startsWith("diff --git") && (r.tests || r.fixDiff.split("\n").length < 199) ? r.fixDiff : null;
 
   return (
     <main className="view">
@@ -94,11 +89,21 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
             </details>
           )}
 
+          {story && <ProofPanel story={story} check={r.check} />}
+
           {r.fixDiff && (
             <section className="panel">
               <h3>The diff <code>{r.fixPath}</code></h3>
               {r.fixExplanation && <p className="muted">{r.fixExplanation}</p>}
               <Diff text={r.fixDiff} />
+              {patch && (
+                <div className="take">
+                  <button type="button" className="btn ghost sm" onClick={() => save("roast-fix.patch", patch.endsWith("\n") ? patch : patch + "\n", "text/x-patch")}>
+                    Download the fix
+                  </button>
+                  <p className="muted">Then run <code>git apply roast-fix.patch</code> in your copy of the repo.</p>
+                </div>
+              )}
             </section>
           )}
         </div>
@@ -137,6 +142,17 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
       </div>
     </main>
   );
+}
+
+function save(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Says whether the copy worked, because a browser can refuse it. */

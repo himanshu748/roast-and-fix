@@ -9,6 +9,12 @@ export function RunReceiptPanel({ receipt, onDownload }: { receipt: Receipt; onD
       <p className="muted">What this run actually recorded. You can save it without rerunning the agent.</p>
       <dl>
         {receipt.stages.map(({ name, note }) => <div key={name}><dt>{name}</dt><dd>{note}</dd></div>)}
+        {receipt.tests?.beforeFix && (
+          <div>
+            <dt>Tests</dt>
+            <dd>{receipt.tests.afterFix ? "Ran before and after the fix. Both results are recorded." : "Ran once, before any change."}</dd>
+          </div>
+        )}
         <div>
           <dt>Recorded log span</dt>
           <dd>

@@ -50,9 +50,9 @@ export function StatusPill({ status }: { status: string }) {
 }
 
 export function Diff({ text }: { text: string }) {
-  const lines = text.split("\n").filter((l) => !/^(diff --git|index |--- |\+\+\+ )/.test(l));
+  const lines = text.split("\n").filter((l) => !/^(diff --git|index |new file mode|--- (?:a\/|\/dev\/null)|\+\+\+ b\/)/.test(l));
   return (
-    <pre className="diff">
+    <pre className="diff" tabIndex={0} aria-label="The change, line by line">
       {lines.map((l, i) => (
         <span key={i} className={l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : l.startsWith("@@") ? "hunk" : ""}>
           {l || " "}

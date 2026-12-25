@@ -27,9 +27,10 @@ export class RoastSandbox {
   }
 
   /** Runs a shell command and never throws on a non-zero exit. */
+  // /tmp/node/bin is where proof.ts puts Node when the image has none.
   async sh(cmd: string, opts: { cwd?: string; env?: Record<string, string>; timeout?: number; max?: number } = {}) {
     return Sentry.startSpan({ op: "daytona.exec", name: cmd.split("\n")[0].slice(0, 80) }, async (span) => {
-      const res = await this.sandbox.exec(cmd, {
+      const res = await this.sandbox.exec(`export PATH="/tmp/node/bin:$PATH"\n${cmd}`, {
         cwd: opts.cwd ?? WORKDIR,
         env: opts.env,
         executionTimeoutSeconds: opts.timeout ?? 120,

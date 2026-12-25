@@ -22,7 +22,7 @@ const STEPS = [
   ["Roast", "A Gemini agent reads the code with real tools, then writes a roast about this repo, not a template."],
   ["Report", "The agent designs your report in OpenUI Lang. It streams in as live UI, a different screen for every repo."],
   ["Voice", "AssemblyAI TTS-1.1 reads the roast out loud, in English or Hindi."],
-  ["Fix", "One small, safe fix goes to Entire as a Change. Entire's review agents score it, and it auto-merges if they pass it."],
+  ["Fix", "The repo's own tests run before and after the fix, and a fix that breaks them never ships. The rest goes to Entire, where review agents score it."],
 ] as const;
 
 const STACK = [
@@ -132,7 +132,7 @@ function Landing({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
           <div>
             <p className="eyebrow">REAL RUN · NO SIGN-IN REQUIRED</p>
             <h2>{repoName(featured.repoUrl)}</h2>
-            <p>{featured.mergeable ? "Entire reported the fix mergeable." : "Explore an actual completed roast."} Read the recorded report and see what each stage produced.</p>
+            <p>{featured.proved ? "A check failed on the old code and passes on the fix." : featured.testsHeld ? "The repo's own tests passed after the fix." : featured.mergeable ? "Entire reported the fix mergeable." : "Explore an actual completed roast."} Read the recorded report and see what each stage produced.</p>
           </div>
           <button type="button" className="btn ghost" onClick={() => onOpen(featured._id)}>Explore recorded run →</button>
         </section>

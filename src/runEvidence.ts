@@ -1,6 +1,7 @@
 // Describe observed run artifacts, not guessed successes. The report/voice
 // action can finish after the main pipeline moves to "done".
 type Gate = { key: string; type: string; status: string; outcome?: string; findings?: number };
+type TestRun = { exit: number; ms: number; passed?: number; failed?: number };
 type Run = {
   repoUrl: string;
   status: string;
@@ -18,6 +19,9 @@ type Run = {
   trailUrl?: string;
   mergeable?: boolean;
   gates?: Gate[];
+  tests?: { command?: string; before?: TestRun; after?: TestRun; note?: string };
+  check?: { runtime: string; code: string };
+  refused?: string[];
 };
 
 export type StageState = "todo" | "now" | "done" | "bad" | "skipped" | "unknown";
@@ -81,6 +85,40 @@ export function evidenceStages(r: Run): Stage[] {
   return [sandbox, roast, report, voice, stage("Fix", review.state, review.note)];
 }
 
+const runLabel = (t: TestRun) => {
+  if (t.exit === 124 || t.exit === 137) return "Didn't finish";
+  if (t.passed === undefined) return t.exit === 0 ? "Passed" : "Failed";
+  return t.failed ? `${t.failed} failed, ${t.passed} passed` : t.exit === 0 ? `${t.passed} passed` : `${t.passed} passed, then an error`;
+};
+
+/** The test and check evidence in plain words, or null for runs recorded before the app ran tests twice. */
+export function proofStory(r: Run) {
+  if (!r.tests && !r.check && !r.refused?.length) return null;
+  const { before, after, note, command } = r.tests ?? {};
+  const headline = r.check
+    ? "Broken before. Works now."
+    : before && after
+      ? before.exit === 0
+        ? "The repo's own tests still pass."
+        : after.exit === 0
+          ? "The fix made the failing tests pass."
+          : "Tests failed before the fix too. It broke nothing new."
+      : recorded(r.fixDiff)
+        ? "No test proof for this fix."
+        : r.refused?.length
+          ? "No fix was good enough to ship."
+          : "No fix to test.";
+  return {
+    headline,
+    good: Boolean(r.check || after?.exit === 0),
+    command: command ?? null,
+    before: before ? { label: runLabel(before), ok: before.exit === 0 } : null,
+    after: after ? { label: runLabel(after), ok: after.exit === 0 } : null,
+    note: note ?? null,
+    refused: r.refused ?? [],
+  };
+}
+
 export function runReceipt(r: Run) {
   const times = r.log.map((l) => l.at).filter(Number.isFinite);
   const firstRecordedAt = times.length ? Math.min(...times) : null;
@@ -107,6 +145,11 @@ export function runReceipt(r: Run) {
       audioAvailable: recorded(r.audioUrl),
       diffAvailable: recorded(r.fixDiff),
     },
+    tests: r.tests
+      ? { command: r.tests.command ?? null, beforeFix: r.tests.before ?? null, afterFix: r.tests.after ?? null, note: r.tests.note ?? null }
+      : null,
+    check: r.check ? { runtime: r.check.runtime, code: r.check.code, note: "Failed on the old code and passed on the fixed code." } : null,
+    refusedFixes: r.refused ?? [],
     entire: {
       changeRecorded: review.changeRecorded,
       changeNumber: r.trailNumber ?? null,
@@ -122,9 +165,10 @@ export function runReceipt(r: Run) {
 }
 
 
-// Choose a stored scored roast for a no-sign-in walkthrough. Prefer an
-// observed Entire result, then use an ordinary completed roast. Never start a run.
-export function featuredRun<T extends { status: string; score?: number; mergeable?: boolean }>(rows: readonly T[]): T | undefined {
-  const complete = (row: T) => row.status === "done" && typeof row.score === "number" && Number.isFinite(row.score);
-  return rows.find(row => complete(row) && row.mergeable === true) ?? rows.find(complete);
+// Choose a stored scored roast for a no-sign-in walkthrough. Prefer the one with the
+// strongest evidence, newest first: a fix shown to work, then one whose tests held, then
+// an observed Entire result, then an ordinary completed roast. Never start a run.
+export function featuredRun<T extends { status: string; score?: number; mergeable?: boolean; testsHeld?: boolean; proved?: boolean }>(rows: readonly T[]): T | undefined {
+  const complete = rows.filter((row) => row.status === "done" && typeof row.score === "number" && Number.isFinite(row.score));
+  return complete.find((row) => row.proved) ?? complete.find((row) => row.testsHeld) ?? complete.find((row) => row.mergeable === true) ?? complete[0];
 }

@@ -8,7 +8,7 @@
   --line2: rgba(255, 220, 190, 0.18);
   --fg: #f5ede3;
   --mut: #b0a294;
-  --dim: #7a6e63;
+  --dim: #95887b;
   --ember: linear-gradient(100deg, #ff3d00 0%, #ff7a1a 45%, #ffc14d 100%);
   --fire: #ff5a2e;
   --hot: #ff6a1f;
@@ -361,3 +361,23 @@ code { font-family: var(--mono); font-size: 0.85em; background: rgba(255, 220, 1
 .featured-run h2 { margin: 0; font: 700 clamp(1.25rem, 3vw, 1.65rem)/1.2 var(--display); overflow-wrap: anywhere; }
 .featured-run p:last-child { margin: 8px 0 0; color: var(--mut); font-size: .95rem; }
 @media (max-width: 620px) { .featured-run { flex-direction: column; align-items: stretch; gap: 14px; } }
+
+/* Test proof and the patch download. */
+.proof-head { margin: 0 0 14px; font: italic 400 1.6rem/1.15 var(--serif); }
+.proof-head.ok { color: var(--good); }
+.proof-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; align-items: center; margin-bottom: 10px; }
+.proof-what { color: var(--mut); font-size: 0.9rem; overflow-wrap: anywhere; }
+.proof-cell { display: grid; gap: 2px; padding: 10px 14px; border-radius: 14px; background: var(--card2); border: 1px solid var(--line); }
+.proof-cell small { color: var(--mut); font-size: 0.76rem; }
+.proof-cell b { font: 600 0.92rem var(--mono); }
+.proof-cell.ok b { color: var(--good); }
+.proof-cell.bad b { color: #ff8a70; }
+.proof-arrow { color: var(--mut); font-style: normal; }
+.proof .fold { margin: 0 0 14px; padding: 0; }
+.proof .fold .diff { margin-top: 10px; padding: 12px 14px; }
+.proof .fold .diff code { background: none; padding: 0; font-size: 1em; }
+.proof .muted { margin: 8px 0 0; font-size: 0.9rem; }
+.proof .refused b { color: var(--fg); }
+.take { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 14px; }
+.take p { margin: 0; font-size: 0.86rem; }
+@media (max-width: 560px) { .proof-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); } .proof-what { grid-column: 1 / -1; } }

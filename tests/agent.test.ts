@@ -1,0 +1,56 @@
+import { after, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { roastRepo, type RoastResult, type Verdict } from "../server/agent.ts";
+
+// The agent loop against a scripted Gemini, so the second try can be checked without spending quota.
+const realFetch = globalThis.fetch;
+let replies: (object | number)[] = [];
+let asked: any[] = [];
+process.env.GEMINI_API_KEY = "test";
+process.env.GEMINI_MODEL = "gemini-test";
+globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+  asked.push(JSON.parse(String(init?.body)));
+  const next = replies.shift();
+  if (next === undefined || typeof next === "number") return new Response("no", { status: next ?? 400 });
+  return Response.json({ candidates: [{ content: { parts: [{ functionCall: next }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } });
+}) as typeof fetch;
+after(() => void (globalThis.fetch = realFetch));
+beforeEach(() => { replies = []; asked = []; });
+
+const submit = (path: string, verdict = "Fine") => ({
+  name: "submit_roast",
+  args: { verdict, score: 50, roast_english: "ha", issues: [], fix: { path, explanation: "x", new_content: "y" } } satisfies RoastResult,
+});
+const run = (tryFix: () => Promise<Verdict>) => roastRepo({} as never, "https://github.com/a/b", "", "", "en", async () => {}, tryFix);
+
+test("an accepted fix is returned at once", async () => {
+  replies = [submit("a.js")];
+  const got = await run(async () => null);
+  assert.equal(got.result.fix?.path, "a.js");
+  assert.equal(asked.length, 1);
+});
+test("a refused fix goes back to the agent with the reason, and the second one ships", async () => {
+  replies = [submit("a.js"), submit("b.js")];
+  let n = 0;
+  const got = await run(async () => (n++ ? null : { why: "it broke the repo's own tests", again: true }));
+  assert.equal(got.result.fix?.path, "b.js");
+  assert.match(JSON.stringify(asked[1].contents.at(-1)), /broke the repo's own tests/);
+  assert.equal(got.usage.input, 20);
+});
+test("two refusals serve the roast without a fix", async () => {
+  replies = [submit("a.js", "First"), submit("b.js")];
+  let n = 0;
+  const got = await run(async () => ({ why: "it changed a link", again: n++ === 0 }));
+  assert.equal(got.result.fix, null);
+  assert.equal(got.result.verdict, "First");
+});
+test("a model that fails on the second try doesn't lose the roast", async () => {
+  replies = [submit("a.js", "Kept"), 400];
+  const got = await run(async () => ({ why: "it changed a link", again: true }));
+  assert.equal(got.result.fix, null);
+  assert.equal(got.result.verdict, "Kept");
+});
+test("a model that never answers still fails the run", async () => {
+  replies = [400];
+  await assert.rejects(run(async () => null), /Gemini 400/);
+});

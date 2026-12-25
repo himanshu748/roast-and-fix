@@ -1,6 +1,7 @@
 import { Sentry } from "./sentry";
 import type { RoastSandbox } from "./sandbox";
 import { gemini } from "./gemini";
+import type { Fix } from "./proof";
 
 const AGENT = "Roast and Fix agent";
 
@@ -10,14 +11,18 @@ export type RoastResult = {
   roast_english: string;
   roast_hindi?: string;
   issues: { title: string; severity: string; file?: string }[];
-  fix: { path: string; explanation: string; new_content: string } | null;
+  fix: Fix | null;
 };
+
+/** null when the fix may ship, or why it may not and whether the agent gets another go. */
+export type Verdict = { why: string; again: boolean } | null;
 
 const SYSTEM = `You are the Roast and Fix agent. A developer pasted a public GitHub repo.
 1. You already have the file list, the README, the manifest, the main source file and the check output below. Read at most two more files with the tools, and only if you need them. A line saying a file was cut by the tool means the file goes on: that is never a bug to roast or fix.
 2. Roast it like a friendly Indian stand-up comic: funny, specific to THIS code, no slurs, no profanity. Roast the code, never a person: don't name or joke about the author, maintainers or users. No jokes about anyone's love life, looks, family or job. Roast the code only: never mention who wrote it or how many packages they publish.
-3. Pick exactly ONE small, safe, real improvement you can make by rewriting a single text file: a bug, a missing input check, a wrong or broken README example, a typo in docs, or a missing .gitignore entry. Read the whole file first (a file shown whole above counts as read, so don't fetch it again), and pick a file under 12,000 characters. The fix must change something that matters: never only reorder, reformat, move lines or change spaces, and never add a line that is already in the file or an ignore rule that an existing pattern already covers. If nothing qualifies, fix a real typo or unclear sentence in the README.
-4. Call submit_roast once. new_content must be the COMPLETE new file content, not a diff. Keep the rest of the file byte-for-byte the same.
+3. Pick exactly ONE small, safe, real improvement you can make by rewriting a single text file. Look for a real bug or a missing input check in the source first, then a wrong or broken README example, then a typo in docs, and a missing .gitignore entry only as a last resort. Read the whole file first (a file shown whole above counts as read, so don't fetch it again), and pick a file under 12,000 characters. The fix must change something that matters: never only reorder, reformat, move lines or change spaces, and never add a line that is already in the file or an ignore rule that an existing pattern already covers. If nothing qualifies, fix a real typo or unclear sentence in the README.
+4. Call submit_roast once. new_content must be the COMPLETE new file content, not a diff. Keep the rest of the file byte-for-byte the same. The fix is tried at once: the repo's own tests run again, and a fix that breaks them or changes nothing useful is refused and you may get one more try.
+5. When the fix changes how JavaScript or Python code behaves, also send proof_script: a short script, run from the repo root, that exits 0 when the fix works and throws or exits non-zero on the old code. For JavaScript write CommonJS and load the package with require(process.cwd()) or require(process.cwd() + "/path/to/file"). Use only assert and the repo itself. Leave proof_script out for docs and config.
 roast_english: 4-6 punchy sentences, under 600 characters, so a voice can read it aloud.
 score: 0-100 for code health. verdict: a 3-6 word headline.`;
 
@@ -67,6 +72,7 @@ const TOOLS = [
             path: { type: "STRING" },
             explanation: { type: "STRING", description: "One or two plain sentences on what changed and why. No reasoning steps." },
             new_content: { type: "STRING" },
+            proof_script: { type: "STRING", description: "Optional. A short script that passes only when the fix works. Code fixes only." },
           },
           required: ["path", "explanation", "new_content"],
         },
@@ -148,6 +154,7 @@ export async function roastRepo(
   context: string,
   lang: "en" | "hi" = "en",
   onStep: (msg: string) => Promise<unknown> = async () => {},
+  tryFix: (fix: Fix) => Promise<Verdict> = async () => null,
 ) {
   const system = lang === "hi" ? SYSTEM + HINDI : SYSTEM;
   const key = process.env.GEMINI_API_KEY;
@@ -183,123 +190,167 @@ export async function roastRepo(
       // in one Convex action, so the agent gets a few turns and a time budget, then must submit.
       const started = Date.now();
       const MAX_TURNS = 4;
-      for (let turn = 0; turn < MAX_TURNS; turn++) {
-        const lastTurn = turn === MAX_TURNS - 1 || Date.now() - started > 4 * 60_000;
-        if (turn > 0) await onStep(lastTurn ? "The agent is writing the roast" : "The agent is thinking about what it found");
-        const data = await Sentry.startSpan(
-          {
-            op: "gen_ai.chat",
-            name: `chat ${model}`,
-            attributes: {
-              "gen_ai.operation.name": "chat",
-              "gen_ai.request.model": model,
-              "gen_ai.provider.name": "gcp.gemini",
-              "gen_ai.agent.name": AGENT,
-              "gen_ai.system_instructions": system,
-              "gen_ai.tool.definitions": JSON.stringify(TOOLS.map((t) => ({ name: t.name, description: t.description }))),
-            },
-          },
-          async (span) => {
-            const call = await gemini(key, "generateContent", {
-              systemInstruction: { parts: [{ text: system }] },
-              contents,
-              tools: [{ functionDeclarations: TOOLS }],
-              toolConfig: {
-                functionCallingConfig: lastTurn
-                  ? { mode: "ANY", allowedFunctionNames: ["submit_roast"] }
-                  : { mode: "AUTO" },
-              },
-              generationConfig: { temperature: 0.8 },
-            }, onStep);
-            const res = call.res;
-            model = call.model;
-            span.setAttribute("gen_ai.request.model", model);
-            // The agent span was opened before the fallback picked a model, so it said "gemini-flash"
-            // while every chat under it ran on something else. Keep it honest.
-            agentSpan.setAttributes({ "gen_ai.request.model": model, "gen_ai.response.model": model });
-            if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
-            const json = (await res.json()) as any;
-            const inTok = json.usageMetadata?.promptTokenCount ?? 0;
-            const outTok = (json.usageMetadata?.candidatesTokenCount ?? 0) + (json.usageMetadata?.thoughtsTokenCount ?? 0);
-            usage.input += inTok;
-            usage.output += outTok;
-            const parts: Part[] = json.candidates?.[0]?.content?.parts ?? [];
-            span.setAttributes({
-              "gen_ai.response.model": json.modelVersion ?? model,
-              "gen_ai.usage.input_tokens": inTok,
-              "gen_ai.usage.output_tokens": outTok,
-              "gen_ai.response.finish_reasons": JSON.stringify([json.candidates?.[0]?.finishReason ?? "unknown"]),
-              "gen_ai.output.messages": JSON.stringify([
-                {
-                  role: "assistant",
-                  parts: parts.map((p) =>
-                    p.functionCall
-                      ? { type: "tool_call", name: p.functionCall.name }
-                      : { type: "text", content: (p.text ?? "").slice(0, 2000) },
-                  ),
-                },
-              ]),
-            });
-            return parts;
-          },
-        );
-
-        contents.push({ role: "model", parts: data });
-        const calls = data.filter((p) => p.functionCall);
-        if (!calls.length) {
-          contents.push({ role: "user", parts: [{ text: "Use the tools, then call submit_roast." }] });
-          continue;
-        }
-        const responses: Part[] = [];
-        for (const { functionCall } of calls) {
-          const { name, args } = functionCall!;
-          if (name === "submit_roast") {
-            agentSpan.setAttributes({
-              "gen_ai.usage.input_tokens": usage.input,
-              "gen_ai.usage.output_tokens": usage.output,
-              "gen_ai.output.messages": JSON.stringify([
-                { role: "assistant", parts: [{ type: "text", content: String(args?.verdict ?? "") }] },
-              ]),
-            });
-            return { result: args as RoastResult, usage, model };
-          }
-          const output = await Sentry.startSpan(
+      // A roast whose fix was refused. It is served without a fix if the second try doesn't work out.
+      let held: RoastResult | undefined;
+      const finish = (result: RoastResult) => {
+        agentSpan.setAttributes({
+          "gen_ai.usage.input_tokens": usage.input,
+          "gen_ai.usage.output_tokens": usage.output,
+          "gen_ai.output.messages": JSON.stringify([
+            { role: "assistant", parts: [{ type: "text", content: String(result?.verdict ?? "") }] },
+          ]),
+        });
+        return { result, usage, model };
+      };
+      try {
+        for (let turn = 0; turn < MAX_TURNS; turn++) {
+          const lastTurn = turn === MAX_TURNS - 1 || Date.now() - started > 4 * 60_000;
+          if (turn > 0) await onStep(lastTurn ? "The agent is writing the roast" : "The agent is thinking about what it found");
+          const data = await Sentry.startSpan(
             {
-              op: "gen_ai.execute_tool",
-              name: `execute_tool ${name}`,
+              op: "gen_ai.chat",
+              name: `chat ${model}`,
               attributes: {
-                "gen_ai.operation.name": "execute_tool",
-                "gen_ai.tool.name": name,
+                "gen_ai.operation.name": "chat",
+                "gen_ai.request.model": model,
+                "gen_ai.provider.name": "gcp.gemini",
                 "gen_ai.agent.name": AGENT,
-                "gen_ai.tool.call.arguments": JSON.stringify(args ?? {}),
+                "gen_ai.system_instructions": system,
+                "gen_ai.tool.definitions": JSON.stringify(TOOLS.map((t) => ({ name: t.name, description: t.description }))),
               },
             },
             async (span) => {
-              const path = String(args?.path ?? "").replace(/^\.\//, "");
-              const dir = String(args?.dir ?? "").replace(/^\.?\/?$/, "");
-              const dupe =
-                (name === "read_file" && given.files.has(path)) || (name === "list_files" && !dir && given.fullList);
-              span.setAttribute("roast.tool.already_in_context", dupe);
-              if (dupe) {
-                const out =
-                  name === "list_files"
-                    ? "The full file list is already in the first message. Use it."
-                    : `${path} is already in the first message, whole. Use that copy; it counts as read.`;
-                span.setAttribute("gen_ai.tool.call.result", out);
-                return out;
-              }
-              await onStep(describe(name, args));
-              const out = await withTimeout(runTool(box, name, args), 45_000, `${name} took too long`).catch(
-                (e: Error) => `Tool failed: ${e.message}`,
-              );
-              span.setAttribute("gen_ai.tool.call.result", out.slice(0, 1000));
-              return out;
+              const call = await gemini(key, "generateContent", {
+                systemInstruction: { parts: [{ text: system }] },
+                contents,
+                tools: [{ functionDeclarations: TOOLS }],
+                toolConfig: {
+                  functionCallingConfig: lastTurn
+                    ? { mode: "ANY", allowedFunctionNames: ["submit_roast"] }
+                    : { mode: "AUTO" },
+                },
+                generationConfig: { temperature: 0.8 },
+              }, onStep);
+              const res = call.res;
+              model = call.model;
+              span.setAttribute("gen_ai.request.model", model);
+              // The agent span was opened before the fallback picked a model, so it said "gemini-flash"
+              // while every chat under it ran on something else. Keep it honest.
+              agentSpan.setAttributes({ "gen_ai.request.model": model, "gen_ai.response.model": model });
+              if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
+              const json = (await res.json()) as any;
+              const inTok = json.usageMetadata?.promptTokenCount ?? 0;
+              const outTok = (json.usageMetadata?.candidatesTokenCount ?? 0) + (json.usageMetadata?.thoughtsTokenCount ?? 0);
+              usage.input += inTok;
+              usage.output += outTok;
+              const parts: Part[] = json.candidates?.[0]?.content?.parts ?? [];
+              span.setAttributes({
+                "gen_ai.response.model": json.modelVersion ?? model,
+                "gen_ai.usage.input_tokens": inTok,
+                "gen_ai.usage.output_tokens": outTok,
+                "gen_ai.response.finish_reasons": JSON.stringify([json.candidates?.[0]?.finishReason ?? "unknown"]),
+                "gen_ai.output.messages": JSON.stringify([
+                  {
+                    role: "assistant",
+                    parts: parts.map((p) =>
+                      p.functionCall
+                        ? { type: "tool_call", name: p.functionCall.name }
+                        : { type: "text", content: (p.text ?? "").slice(0, 2000) },
+                    ),
+                  },
+                ]),
+              });
+              return parts;
             },
           );
-          responses.push({ functionResponse: { name, response: { output } } });
+
+          contents.push({ role: "model", parts: data });
+          const calls = data.filter((p) => p.functionCall);
+          if (!calls.length) {
+            contents.push({ role: "user", parts: [{ text: "Use the tools, then call submit_roast." }] });
+            continue;
+          }
+          const responses: Part[] = [];
+          for (const { functionCall } of calls) {
+            const { name, args } = functionCall!;
+            if (name === "submit_roast") {
+              const result = args as RoastResult;
+              const verdict = result.fix?.path
+                ? await Sentry.startSpan(
+                    {
+                      op: "gen_ai.execute_tool",
+                      name: "execute_tool submit_roast",
+                      attributes: {
+                        "gen_ai.operation.name": "execute_tool",
+                        "gen_ai.tool.name": "submit_roast",
+                        "gen_ai.agent.name": AGENT,
+                        "gen_ai.tool.call.arguments": JSON.stringify({ path: result.fix.path, explanation: result.fix.explanation }),
+                      },
+                    },
+                    async (span) => {
+                      const v = await tryFix(result.fix!);
+                      span.setAttributes({
+                        "gen_ai.tool.call.result": v ? `Refused: ${v.why}`.slice(0, 1000) : "Accepted",
+                        "roast.fix.refused": Boolean(v),
+                      });
+                      return v;
+                    },
+                  )
+                : null;
+              if (!verdict) return finish(result);
+              held ??= { ...result, fix: null };
+              if (!verdict.again || lastTurn) return finish(held);
+              responses.push({
+                functionResponse: {
+                  name,
+                  response: { output: `Your fix was refused: ${verdict.why}\nPick a different fix that really helps, or repair this one, then call submit_roast again with everything.` },
+                },
+              });
+              continue;
+            }
+            const output = await Sentry.startSpan(
+              {
+                op: "gen_ai.execute_tool",
+                name: `execute_tool ${name}`,
+                attributes: {
+                  "gen_ai.operation.name": "execute_tool",
+                  "gen_ai.tool.name": name,
+                  "gen_ai.agent.name": AGENT,
+                  "gen_ai.tool.call.arguments": JSON.stringify(args ?? {}),
+                },
+              },
+              async (span) => {
+                const path = String(args?.path ?? "").replace(/^\.\//, "");
+                const dir = String(args?.dir ?? "").replace(/^\.?\/?$/, "");
+                const dupe =
+                  (name === "read_file" && given.files.has(path)) || (name === "list_files" && !dir && given.fullList);
+                span.setAttribute("roast.tool.already_in_context", dupe);
+                if (dupe) {
+                  const out =
+                    name === "list_files"
+                      ? "The full file list is already in the first message. Use it."
+                      : `${path} is already in the first message, whole. Use that copy; it counts as read.`;
+                  span.setAttribute("gen_ai.tool.call.result", out);
+                  return out;
+                }
+                await onStep(describe(name, args));
+                const out = await withTimeout(runTool(box, name, args), 45_000, `${name} took too long`).catch(
+                  (e: Error) => `Tool failed: ${e.message}`,
+                );
+                span.setAttribute("gen_ai.tool.call.result", out.slice(0, 1000));
+                return out;
+              },
+            );
+            responses.push({ functionResponse: { name, response: { output } } });
+          }
+          contents.push({ role: "user", parts: responses });
         }
-        contents.push({ role: "user", parts: responses });
+      } catch (e) {
+        // The roast is written; a model that gives up on the second try shouldn't lose it.
+        if (!held) throw e;
+        Sentry.captureException(e);
       }
+      if (held) return finish(held);
       throw new Error("The agent never submitted a roast");
     },
   );

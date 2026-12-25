@@ -7,7 +7,7 @@ import type { Id } from "./_generated/dataModel";
 import { initSentry, inOwnTrace } from "../server/sentry";
 import { RoastSandbox, WORKDIR } from "../server/sandbox";
 import { roastRepo, scrubPeople, tidyExplanation } from "../server/agent";
-import { emptyFix } from "../server/fixChecks";
+import { PREPARE, baseline, testKind, tryFix, type Tried } from "../server/proof";
 import { speak } from "../server/tts";
 import { streamReport } from "../server/report";
 import {
@@ -19,12 +19,6 @@ import {
   mergeability,
 } from "../server/entire";
 
-const CHECKS = `set +e
-echo "== languages"; git ls-files | sed -n 's/.*\\.//p' | sort | uniq -c | sort -rn | head -8
-if [ -f package.json ]; then echo "== npm"; timeout 150 npm install --ignore-scripts --no-audit --no-fund >/tmp/i.log 2>&1; echo "install exit $?"; timeout 90 npm test --silent 2>&1 | tail -25; fi
-if [ -f requirements.txt ] || [ -f pyproject.toml ]; then echo "== python"; timeout 60 python3 -m pyflakes . 2>&1 | head -25 || true; fi
-echo "== todo count"; git grep -I -c -E 'TODO|FIXME|HACK' | head -10`;
-
 /** Hands the agent the files it would read first anyway, so it needs fewer slow model turns. */
 const CONTEXT = `set +e
 echo "== files"; git ls-files | head -200
@@ -33,29 +27,6 @@ for f in README.md readme.md README.rst README; do if [ -f "$f" ]; then show "$f
 for f in package.json pyproject.toml requirements.txt Cargo.toml go.mod; do if [ -f "$f" ]; then show "$f" 2500; fi; done
 main=$(sed -n 's/^ *"main": *"\\([^"]*\\)".*/\\1/p' package.json 2>/dev/null | head -1)
 for f in $main index.js index.ts src/index.ts src/index.js lib/index.js main.py app.py src/main.py main.go src/main.rs; do if [ -f "$f" ]; then show "$f" 9000; break; fi; done`;
-
-/**
- * The agent only ever sees files cut at 12k characters, so a rewrite of a bigger file would
- * silently truncate it. Refuse those, and any rewrite that throws away most of the file.
- */
-async function checkFix(box: RoastSandbox, path: string, next: string): Promise<string | null> {
-  let before: string;
-  try {
-    before = await box.read(path);
-  } catch {
-    return next.length > 20_000 ? "the new file is too big" : null; // a new file, e.g. a missing .gitignore
-  }
-  if (before.length > 12_000) return `${path} is too big to rewrite safely`;
-  // A fix that only moves spaces around, or ignores a file twice, isn't a fix.
-  const empty = emptyFix(path, before, next);
-  if (empty) return empty;
-  if (next.trim().length < before.trim().length * 0.6) return `the rewrite would delete most of ${path}`;
-  // A link that changes is almost always the agent guessing; a working URL is worth more than a "fix".
-  const urls = (t: string) => new Set(t.match(/https?:\/\/[^\s)>\]"'`]+/g) ?? []);
-  const was = urls(before);
-  if ([...urls(next)].some((u) => !was.has(u))) return "it changed a link";
-  return null;
-}
 
 export const run = internalAction({
   args: { roastId: v.id("roasts") },
@@ -87,30 +58,40 @@ export const run = internalAction({
           }
 
           await say("Running the repo's own checks");
-          const checks = await box.sh(CHECKS, { timeout: 300 });
+          const started = Date.now();
+          const prepared = await box.sh(PREPARE, { timeout: 300 });
+          if (prepared.out.includes("added node")) await say("Added Node to the sandbox");
+          const kind = testKind(prepared.out);
+          if (kind) await say("Running the repo's tests before touching anything");
+          const { tests, out: testOut } = await baseline(box, kind);
+          const checks = `${prepared.out.replace(/^@@tests.*$/m, "").trim()}\n== tests before any change: ${tests.command ?? "none"}${tests.before ? `, exit ${tests.before.exit}` : ""}\n${testOut.slice(-2500)}`;
 
           await say("The agent is reading your code");
           const lang = roast.lang ?? "en";
           const context = (await box.sh(CONTEXT, { timeout: 60, max: 30000 })).out;
-          const raw = await roastRepo(box, roast.repoUrl, checks.out, context, lang, (msg) => say(msg));
+          const sandbox = box;
+          const refused: string[] = [];
+          let fixed: Extract<Tried, { ok: true }> | undefined;
+          const raw = await roastRepo(box, roast.repoUrl, checks, context, lang, (msg) => say(msg), async (fix) => {
+            await say(tests.before && !tests.note ? `Trying the fix and running ${tests.command} again` : "Trying the fix");
+            // Convex stops an action at 10 minutes, so a slow run skips the second test run.
+            const time = Date.now() - started < 6 * 60_000;
+            const got = await tryFix(sandbox, fix, { kind: tests.note || !time ? null : kind, run: tests.before });
+            if (got.ok) {
+              fixed = got;
+              return null;
+            }
+            refused.push(got.why.slice(0, 200));
+            const again = refused.length < 2 && Date.now() - started < 5 * 60_000;
+            await say(again ? `Refused the fix: ${got.why}. Asking for a better one` : `Refused the fix: ${got.why}`);
+            return { why: got.detail ? `${got.why}:\n${got.detail}` : got.why, again };
+          });
           const { usage, model } = raw;
           const result = scrubPeople(raw.result, roast.repoUrl, context);
-
-          let fixDiff: string | undefined;
-          if (result.fix?.path && !result.fix.path.includes("..")) {
-            const why = await checkFix(box, result.fix.path, result.fix.new_content);
-            if (why) {
-              await say(`Skipped the fix: ${why}`);
-            } else {
-              await box.write(result.fix.path, result.fix.new_content);
-              // Plain git diff skips files git doesn't know yet, so a missing .gitignore looked like "changed nothing".
-              const p = `'${result.fix.path.replace(/'/g, "")}'`;
-              fixDiff = (await box.sh(`git add -N -f -- ${p}; git diff --no-color -- ${p} | head -200; git reset -q -- ${p}`)).out;
-              if (!fixDiff.trim()) await say("Skipped the fix: it changed nothing");
-            }
-          }
           // A refused fix must not turn up in the report as if it had shipped.
-          const shipped = fixDiff?.trim() ? result.fix : null;
+          const shipped = fixed ? result.fix : null;
+          if (shipped) shipped.path = shipped.path.trim().replace(/^\.\//, "");
+          if (fixed?.tests) tests.after = fixed.tests;
           await ctx.runMutation(internal.roasts.saveRoast, {
             id: roastId,
             verdict: String(result.verdict).slice(0, 80),
@@ -124,7 +105,10 @@ export const run = internalAction({
             })),
             fixPath: shipped?.path,
             fixExplanation: shipped ? tidyExplanation(shipped.explanation) : undefined,
-            fixDiff: shipped ? fixDiff : undefined,
+            fixDiff: fixed?.diff,
+            tests,
+            check: fixed?.check,
+            refused: refused.length ? refused : undefined,
             tokens: usage,
             model,
           });
@@ -135,7 +119,7 @@ export const run = internalAction({
             roastId,
             lang,
             roast: { ...result, fix: shipped ? { path: shipped.path, explanation: tidyExplanation(shipped.explanation) } : null },
-            checks: checks.out.slice(-3000),
+            checks: `${checks}${tests.after ? `\n== tests after the fix: exit ${tests.after.exit}` : ""}`.slice(-3000),
           });
 
           if (!shipped || !entireConfigured()) {

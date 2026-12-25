@@ -6,7 +6,7 @@ import {
   query,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { gate, issue } from "./schema";
+import { check, gate, issue, tests } from "./schema";
 
 /**
  * Accepts what people actually paste: owner/repo, github.com/owner/repo,
@@ -100,6 +100,8 @@ export const list = query({
       score: r.score,
       lang: r.lang,
       mergeable: r.mergeable,
+      testsHeld: r.tests?.after?.exit === 0,
+      proved: Boolean(r.check),
     }));
   },
 });
@@ -157,6 +159,9 @@ export const saveRoast = internalMutation({
     fixPath: v.optional(v.string()),
     fixExplanation: v.optional(v.string()),
     fixDiff: v.optional(v.string()),
+    tests: v.optional(tests),
+    check: v.optional(check),
+    refused: v.optional(v.array(v.string())),
     tokens: v.object({ input: v.number(), output: v.number() }),
     model: v.string(),
   },
