@@ -13,13 +13,13 @@
 - **Auth:** WorkOS
 - **AI models:** gemini-flash-lite-latest, gemini-flash-latest (fallback), assemblyai-tts-1-1
 - **Started:** 2026-12-16T09:07:31Z
-- **Last updated:** 2026-12-25T15:49:08Z
+- **Last updated:** 2026-12-25T16:05:17Z
 
 ## Partner evidence
 
 - **Convex:** realtime roasts table, pipeline action, scheduled Entire poller, stale-run cron, audio in file storage (`convex/schema.ts`, `convex/roasts.ts`, `convex/pipeline.ts`, `convex/crons.ts`)
 - **WorkOS:** AuthKit sign-in, verified by Convex as a JWT (`convex/auth.config.ts`, `src/main.tsx`, `package.json`)
-- **Daytona:** one throwaway sandbox per roast that clones the repo, runs its checks and applies the fix (`server/sandbox.ts`, `package.json`)
+- **Daytona:** one throwaway sandbox per roast that clones the repo, runs its tests before and after the fix and refuses a fix that breaks them (`server/sandbox.ts`, `server/proof.ts`, `package.json`)
 - **AssemblyAI:** TTS-1.1 reads the roast aloud in English or Hindi (`server/tts.ts`)
 - **Entire:** pushes the repo and the fix to a native repo, opens a Change, reads the review gates (`server/entire.ts`, `convex/pipeline.ts`)
 - **Sentry:** agent tracing with gen_ai spans plus error capture, server and client (`server/sentry.ts`, `src/main.tsx`, `package.json`)
@@ -67,4 +67,10 @@ The local test suite checks incomplete reports, failed voice, missing Entire sub
 
 ### 2026-12-25 - 5a4f46b
 
-Read the four fixes Entire had passed so far. All four were tiny and three changed nothing useful: a space inside a comment, a trailing newline and an ignore rule the file already had. The app now refuses those, keeps a refused fix out of the report and ships fixes that add a new file, which used to be dropped as "changed nothing" (`server/fixChecks.ts`, `convex/pipeline.ts`, `server/report.ts`, `server/agent.ts`). The three useless ones are now tests (`tests/fixChecks.test.ts`). Copy link confirms it worked, the Entire link says it needs a login and the home page says Week 2 (`src/RoastView.tsx`, `src/App.tsx`). Checked with 18 local tests, a typecheck and a build. No new roast has run on this version yet.
+Read the four fixes Entire had passed so far. All four were tiny and three changed nothing useful: a space inside a comment, a trailing newline and an ignore rule the file already had. The app now refuses those, keeps a refused fix out of the report and ships fixes that add a new file, which used to be dropped as "changed nothing" (`server/fixChecks.ts`, `convex/pipeline.ts`, `server/report.ts`, `server/agent.ts`). The three useless ones are now tests (`tests/fixChecks.test.ts`). Copy link confirms it worked, the Entire link says it needs a login and the home page says Week 2 (`src/RoastView.tsx`, `src/App.tsx`). Checked with 18 local tests, a typecheck and a build.
+
+### 2026-12-25 - b4e2378
+
+Prove the fix. The sandbox runs the repo's own tests before the agent's fix and again after it, and undoes a fix that makes them worse. A refused fix goes back to the agent once with the reason. For code fixes the agent can also write a small check, which counts only when it fails on the old code and passes on the fixed code. The run page and the receipt show the results, including refused fixes, and the fix downloads as a patch for `git apply` (`server/proof.ts`, `server/agent.ts`, `convex/pipeline.ts`, `src/ProofPanel.tsx`, `src/RoastView.tsx`). The home page now features the run with the strongest evidence (`src/runEvidence.ts`).
+
+Checked with 34 local tests, which include real `git apply` and a scripted model for the second try, and by running the sandbox commands on five public repos with Node missing. No live roast has run on this version yet.

@@ -8,12 +8,13 @@ Live: https://roast-and-fix-tau.vercel.app
 
 1. **Sign in** with WorkOS AuthKit. Convex verifies the WorkOS JWT (`convex/auth.config.ts`).
 2. **Start a roast** (`convex/roasts.ts`). The mutation checks the URL, limits each user to 2 running roasts and schedules the pipeline.
-3. **Daytona sandbox** (`server/sandbox.ts`, Daytona SDK v2). Shallow clone, language census, `npm install --ignore-scripts` + `npm test`, pyflakes, TODO count. The sandbox is deleted when the run ends.
+3. **Daytona sandbox** (`server/sandbox.ts`, Daytona SDK v2). Shallow clone, language census, install, pyflakes, TODO count and one run of the repo's own tests (npm, pytest or go). The sandbox is deleted when the run ends.
 4. **Agent** (`server/agent.ts`). A Gemini model with four tools (`list_files`, `read_file`, `grep`, `submit_roast`) reads the code, writes the roast and returns one single-file fix.
-5. **Report** (`server/report.ts`, `src/openui/library.tsx`). A second model call writes the report in OpenUI Lang using a small Roast and Fix component library (Verdict, Roast, StatRow, IssueList, Fix, Callout, Tags). It streams into Convex and the browser renders it with OpenUI's `Renderer` while it is still being written, so each repo gets the screen that fits it. The system prompt is generated from the library by `scripts/gen-openui-prompt.tsx`.
-6. **Voice** (`server/tts.ts`). AssemblyAI TTS-1.1 reads the roast: `aai-montgomery` in English, `aai-shubham` in Hindi. The WAV goes into Convex file storage.
-7. **Entire** (`server/entire.ts`). The sandbox pushes a snapshot branch and a fix branch to an Entire-native repo, opens a Change with auto-merge on, and Convex polls its mergeability while Entire's free Code review and Slop review agents run.
-8. **Sentry Agent Tracing**. Every run is one `gen_ai.invoke_agent` span with `gen_ai.chat` spans (model, input and output tokens) and `gen_ai.execute_tool` spans, plus spans for Daytona, TTS and Entire calls.
+5. **Proof** (`server/proof.ts`). The fix is applied in the sandbox and the tests run again. A fix that breaks them, changes nothing useful or rewrites a link is undone and refused, and the agent gets one more try with the reason. For a code fix the agent can send a small check, shown only when it fails on the old code and passes on the new.
+6. **Report** (`server/report.ts`, `src/openui/library.tsx`). A second model call writes the report in OpenUI Lang using a small Roast and Fix component library (Verdict, Roast, StatRow, IssueList, Fix, Callout, Tags). It streams into Convex and the browser renders it with OpenUI's `Renderer` while it is still being written, so each repo gets the screen that fits it. The system prompt is generated from the library by `scripts/gen-openui-prompt.tsx`.
+7. **Voice** (`server/tts.ts`). AssemblyAI TTS-1.1 reads the roast: `aai-montgomery` in English, `aai-shubham` in Hindi. The WAV goes into Convex file storage.
+8. **Entire** (`server/entire.ts`). The sandbox pushes a snapshot branch and a fix branch to an Entire-native repo, opens a Change with auto-merge on, and Convex polls its mergeability while Entire's free Code review and Slop review agents run.
+9. **Sentry Agent Tracing**. Every run is one `gen_ai.invoke_agent` span with `gen_ai.chat` spans (model, input and output tokens) and `gen_ai.execute_tool` spans, plus spans for Daytona, TTS and Entire calls.
 
 ## Stack
 

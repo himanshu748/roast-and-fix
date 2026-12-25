@@ -73,4 +73,13 @@ Built for Convex Build Break: started in Week 1 (Dec 14 to Dec 20, 2026), improv
 - The old whitespace check turned runs of spaces into one space, so it missed a space added where there was none. It now ignores spaces completely, and `.gitignore` rules are compared with the patterns already there.
 - A refused fix was still sent to the report writer, so the page could show a fix that never shipped. It isn't any more.
 - `git diff` says nothing about a file git doesn't know, so a brand new `.gitignore` looked like "changed nothing" and was dropped. The sandbox now marks it with `git add -N` first.
-- Local checks: 18 tests, typecheck and build. No live roast has run on this version yet.
+- Local checks: 18 tests, typecheck and build.
+
+## Dec 25: prove the fix
+
+- Asked what a reviewer would ask of any fix: did you run the tests? Now the sandbox runs the repo's own tests, applies the fix and runs them again. Worse means refused and undone. Tests that already failed don't block a fix that adds no new failures.
+- A refusal goes back to the agent with the reason, once. If the second try fails too, the roast is served without a fix and the page says why each one was refused.
+- Tests that still pass show a fix did no harm, not that it helped. So for a code fix the agent can send a small check. It runs on the fixed code, then on the old code, and only pass then fail counts.
+- The fix used to live only in our Entire repo, behind a login. It now downloads as a patch.
+- The Daytona default image doesn't promise Node, and one public report says "npm failed". The sandbox now gets Node and npm from the npm registry when they're missing. Ran the same commands on is-odd, is-number, commander.js, cors and escape-string-regexp with Node hidden: all five installed and ran.
+- Local checks: 34 tests, typecheck, build and a browser at phone and laptop size. No live roast has run on this version yet.
