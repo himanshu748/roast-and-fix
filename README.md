@@ -41,10 +41,10 @@ Frontend variables: `VITE_WORKOS_CLIENT_ID`, `VITE_SENTRY_DSN` (optional `VITE_W
 
 The production build on Vercel runs `npx convex deploy --cmd 'npm run build'` with `CONVEX_DEPLOY_KEY`.
 
-## Verify a run (Week 2 local improvement)
+## Verify a run
 
-A run receipt separates recorded artifacts from completion claims: a diff is not an Entire Change, and a mergeable Change is not necessarily merged. The report/voice action may still be running after the main action ends. Each stage shows its available evidence, and users can download the JSON receipt without rerunning the agent. The retained log span is not an end-to-end duration. The home page offers a no-sign-in shortcut directly to an existing completed, scored run, preferring one with an Entire mergeability result. This change is tested locally; it does not imply a new deployment.
+A run receipt separates recorded artifacts from completion claims: a diff is not an Entire Change, and a mergeable Change is not necessarily merged. The report/voice action may still be running after the main action ends. Each stage shows its available evidence, and users can download the JSON receipt without rerunning the agent. The retained log span is not an end-to-end duration. The home page offers a no-sign-in shortcut directly to an existing completed, scored run, preferring one with an Entire mergeability result.
 
-`npm test` checks the recorded stage and receipt semantics, including rendered receipt markup. No third-party keys are needed for these tests.
+`npm test` checks the recorded stage and receipt semantics, including rendered receipt markup, plus the rules that refuse an empty fix (`server/fixChecks.ts`). No third-party keys are needed for these tests.
 
 See [BUILD_LOG.md](BUILD_LOG.md) for how it was built.

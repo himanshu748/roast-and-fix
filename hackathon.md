@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gemini-flash-lite-latest, gemini-flash-latest (fallback), assemblyai-tts-1-1
 - **Started:** 2026-12-16T09:07:31Z
-- **Last updated:** 2026-12-24T06:39:21Z
+- **Last updated:** 2026-12-25T15:49:08Z
 
 ## Partner evidence
 
@@ -53,14 +53,18 @@ Redesign: full-bleed hero with a canvas ember field that leans toward the pointe
 
 ### 2026-12-21 - 0897285
 
-Week 2 evidence already in the repository: the report header timeout now starts before the response headers arrive. The following real is-odd run switched model after 20 seconds and completed the report/voice step in 24.82 seconds. See the recorded results and qualifications in [BUILD_LOG.md](BUILD_LOG.md).
+The report header timeout now starts before the response headers arrive. The following real is-odd run switched model after 20 seconds and completed the report/voice step in 24.82 seconds. See the recorded results and qualifications in [BUILD_LOG.md](BUILD_LOG.md).
 
 ### 2026-12-22 - 93941da
 
 Browser fallback fix: when a browser blocks WebSockets, keep the page available by using HTTP rather than letting the page crash.
 
-### 2026-12-24 - Week 2 review candidate (local)
+### 2026-12-24 - 30c68c3
 
 The report page derives stage status from recorded artifacts instead of treating the main action's terminal status as evidence of every parallel step succeeding. It distinguishes a recorded diff, an Entire Change, reported mergeability, and actual merge confirmation. A downloadable JSON receipt contains only structured evidence already needed by the public report; no raw log messages, gate rationale, user identity or audio URL. Retained log timestamps are labeled as a span, not as the total runtime. No new paid service or inference calls are needed to read or download a receipt. The home page can also open an existing completed, scored public run without requiring sign-in or creating a run.
 
-The local test suite checks incomplete reports, failed voice, missing Entire submission, unknown/false/true mergeability, retained timing, export fields and the React receipt panel. The live production version is not changed by this candidate.
+The local test suite checks incomplete reports, failed voice, missing Entire submission, unknown/false/true mergeability, retained timing, export fields and the React receipt panel. This is live: on Dec 25 the recorded run, its voice, its report and the receipt download were all opened on the production site without signing in.
+
+### 2026-12-25 - 5a4f46b
+
+Read the four fixes Entire had passed so far. All four were tiny and three changed nothing useful: a space inside a comment, a trailing newline and an ignore rule the file already had. The app now refuses those, keeps a refused fix out of the report and ships fixes that add a new file, which used to be dropped as "changed nothing" (`server/fixChecks.ts`, `convex/pipeline.ts`, `server/report.ts`, `server/agent.ts`). The three useless ones are now tests (`tests/fixChecks.test.ts`). Copy link confirms it worked, the Entire link says it needs a login and the home page says Week 2 (`src/RoastView.tsx`, `src/App.tsx`). Checked with 18 local tests, a typecheck and a build. No new roast has run on this version yet.

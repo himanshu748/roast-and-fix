@@ -1,6 +1,6 @@
 # Build log
 
-Built for Convex Build Break, Week 1 (Dec 14 to Dec 20, 2026), and DEV's Sentry Agent Tracing Challenge.
+Built for Convex Build Break: started in Week 1 (Dec 14 to Dec 20, 2026), improved for Week 2 (Dec 21 to Dec 27), and DEV's Sentry Agent Tracing Challenge.
 
 ## Dec 15: picking the idea
 
@@ -60,9 +60,17 @@ Built for Convex Build Break, Week 1 (Dec 14 to Dec 20, 2026), and DEV's Sentry 
 - Next roast (is-odd): gemini-flash-latest cut at 20.00s, Flash-Lite answered in 1.10s, chat report 21.61s, whole report and voice step 24.82s (was 2.58 min).
 
 
-## Dec 24: evidence users and judges can trust (Week 2 local candidate)
+## Dec 24: evidence users and judges can trust (Week 2)
 
 - The existing page marked all pipeline stages as done when the main action finished, even though report and voice run in a separate Convex action. Stage indicators now use stored evidence; incomplete or failed artifacts do not become green simply because the main action stopped.
 - The Entire panel distinguishes a diff from a recorded Change and a mergeability result. It no longer says an unsubmitted diff is “on its way” after a terminal run. A reported mergeable change is not claimed to be merged.
 - The new receipt presents those distinctions in the report itself. A no-sign-in shortcut opens an existing scored, completed run and prefers one with reported Entire mergeability; it makes no new agent call. It exports a small, human-readable JSON evidence record without refreshing the run, calling another service, exporting raw log messages, linking audio, or including user identity. Retained timestamps describe only the recorded span.
 - Local verification: 12 tests (ten state/receipt/selection checks and two React rendering checks). No production deployment, full new live-agent run or new Entire Change is claimed by this work.
+
+## Dec 25: is the fix worth shipping?
+
+- Opened every fix Entire had passed. One added a space inside a comment, one added a trailing newline, one ignored `.DS_Store` in a file that already ignored `*.DS_Store`. Only `.eslintcache` on is-glob added anything. Review agents pass a change that does no harm; they don't ask if it was needed.
+- The old whitespace check turned runs of spaces into one space, so it missed a space added where there was none. It now ignores spaces completely, and `.gitignore` rules are compared with the patterns already there.
+- A refused fix was still sent to the report writer, so the page could show a fix that never shipped. It isn't any more.
+- `git diff` says nothing about a file git doesn't know, so a brand new `.gitignore` looked like "changed nothing" and was dropped. The sandbox now marks it with `git add -N` first.
+- Local checks: 18 tests, typecheck and build. No live roast has run on this version yet.
