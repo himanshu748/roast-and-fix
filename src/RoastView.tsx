@@ -55,7 +55,7 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
             {r.tokens && <span>{(r.tokens.input + r.tokens.output).toLocaleString()} tokens</span>}
           </div>
         </div>
-        <button className="btn ghost sm share" onClick={() => navigator.clipboard?.writeText(location.href)}>Copy link</button>
+        <CopyLink />
       </header>
 
       <ol className="pipe" aria-label="Pipeline progress">
@@ -118,7 +118,7 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
                     </li>
                   ))}
                 </ul>
-                {r.trailUrl && <a className="btn ghost sm" href={r.trailUrl} target="_blank" rel="noreferrer">Open on Entire</a>}
+                {r.trailUrl && <a className="btn ghost sm" href={r.trailUrl} target="_blank" rel="noreferrer">Open on Entire (login needed)</a>}
               </>
             ) : (
               <p className="muted">{review.note}</p>
@@ -137,6 +137,25 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
       </div>
     </main>
   );
+}
+
+/** Says whether the copy worked, because a browser can refuse it. */
+function CopyLink() {
+  const [said, setSaid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(null), 2500);
+    return () => clearTimeout(t);
+  }, [said]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      setSaid("Copied");
+    } catch {
+      setSaid("Copy it from the address bar");
+    }
+  };
+  return <button className="btn ghost sm share" aria-live="polite" onClick={copy}>{said ?? "Copy link"}</button>;
 }
 
 /** A custom audio player: one big button, a scrubbable bar and bars that move while it plays. */

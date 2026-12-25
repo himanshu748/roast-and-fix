@@ -7,6 +7,7 @@ import type { Id } from "./_generated/dataModel";
 import { initSentry, inOwnTrace } from "../server/sentry";
 import { RoastSandbox, WORKDIR } from "../server/sandbox";
 import { roastRepo, scrubPeople, tidyExplanation } from "../server/agent";
+import { emptyFix } from "../server/fixChecks";
 import { speak } from "../server/tts";
 import { streamReport } from "../server/report";
 import {
@@ -45,9 +46,9 @@ async function checkFix(box: RoastSandbox, path: string, next: string): Promise<
     return next.length > 20_000 ? "the new file is too big" : null; // a new file, e.g. a missing .gitignore
   }
   if (before.length > 12_000) return `${path} is too big to rewrite safely`;
-  // A fix that only adds a newline or moves spaces around isn't a fix.
-  const squash = (t: string) => t.replace(/\s+/g, " ").trim();
-  if (squash(before) === squash(next)) return "it only changed whitespace";
+  // A fix that only moves spaces around, or ignores a file twice, isn't a fix.
+  const empty = emptyFix(path, before, next);
+  if (empty) return empty;
   if (next.trim().length < before.trim().length * 0.6) return `the rewrite would delete most of ${path}`;
   // A link that changes is almost always the agent guessing; a working URL is worth more than a "fix".
   const urls = (t: string) => new Set(t.match(/https?:\/\/[^\s)>\]"'`]+/g) ?? []);
@@ -102,10 +103,14 @@ export const run = internalAction({
               await say(`Skipped the fix: ${why}`);
             } else {
               await box.write(result.fix.path, result.fix.new_content);
-              fixDiff = (await box.sh(`git diff --no-color -- '${result.fix.path.replace(/'/g, "")}' | head -200`)).out;
+              // Plain git diff skips files git doesn't know yet, so a missing .gitignore looked like "changed nothing".
+              const p = `'${result.fix.path.replace(/'/g, "")}'`;
+              fixDiff = (await box.sh(`git add -N -f -- ${p}; git diff --no-color -- ${p} | head -200; git reset -q -- ${p}`)).out;
               if (!fixDiff.trim()) await say("Skipped the fix: it changed nothing");
             }
           }
+          // A refused fix must not turn up in the report as if it had shipped.
+          const shipped = fixDiff?.trim() ? result.fix : null;
           await ctx.runMutation(internal.roasts.saveRoast, {
             id: roastId,
             verdict: String(result.verdict).slice(0, 80),
@@ -117,9 +122,9 @@ export const run = internalAction({
               severity: String(i.severity ?? "low"),
               file: i.file ? String(i.file).slice(0, 200) : undefined,
             })),
-            fixPath: result.fix?.path,
-            fixExplanation: tidyExplanation(result.fix?.explanation),
-            fixDiff,
+            fixPath: shipped?.path,
+            fixExplanation: shipped ? tidyExplanation(shipped.explanation) : undefined,
+            fixDiff: shipped ? fixDiff : undefined,
             tokens: usage,
             model,
           });
@@ -129,12 +134,12 @@ export const run = internalAction({
           await ctx.scheduler.runAfter(0, internal.pipeline.finish, {
             roastId,
             lang,
-            roast: { ...result, fix: result.fix ? { path: result.fix.path, explanation: tidyExplanation(result.fix.explanation) } : null },
+            roast: { ...result, fix: shipped ? { path: shipped.path, explanation: tidyExplanation(shipped.explanation) } : null },
             checks: checks.out.slice(-3000),
           });
 
-          if (!fixDiff || !entireConfigured()) {
-            await say(fixDiff ? "Roast ready. Entire isn't configured, so no Trail" : "Roast ready. No safe fix this time", "done");
+          if (!shipped || !entireConfigured()) {
+            await say(shipped ? "Roast ready. Entire isn't configured, so no Trail" : "Roast ready. No safe fix this time", "done");
             return;
           }
 
@@ -144,7 +149,7 @@ export const run = internalAction({
           const repo = await entireRepo(token);
           const base = `roast/${roastId}/base`;
           const branch = `roast/${roastId}/fix`;
-          const fixPath = result.fix!.path.replace(/'/g, "");
+          const fixPath = shipped.path.replace(/'/g, "");
           const push = await box.sh(
             [
               "set -e",

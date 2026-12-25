@@ -17,7 +17,8 @@ export async function streamReport(
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
   const language = input.lang === "hi" ? "Hindi (Devanagari)" : "English";
-  const user = `Language: ${language}\nRepo: ${input.repoUrl}\n\nRoast data (JSON):\n${JSON.stringify(input.roast).slice(0, 8000)}\n\nCheck output:\n${input.checks.slice(-3000)}`;
+  const noFix = (input.roast as { fix?: unknown } | null)?.fix ? "" : "\n\nNo fix shipped this time. Leave the Fix block out.";
+  const user = `Language: ${language}\nRepo: ${input.repoUrl}\n\nRoast data (JSON):\n${JSON.stringify(input.roast).slice(0, 8000)}\n\nCheck output:\n${input.checks.slice(-3000)}${noFix}`;
 
   return Sentry.startSpan(
     {

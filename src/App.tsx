@@ -98,7 +98,7 @@ export default function App() {
 
       <footer className="foot">
         <div className="foot-row">
-          <p>Built for Convex Build Break, Week 1. Roasts are jokes about code, never about people.</p>
+          <p>Built for Convex Build Break, Week 2. Roasts are jokes about code, never about people.</p>
           <a href="https://github.com/himanshu748/roast-and-fix" target="_blank" rel="noreferrer"><GitHubIcon /> Source on GitHub</a>
         </div>
         <div className="wordmark" aria-hidden="true">Roast<i>&amp;</i>Fix</div>
@@ -244,7 +244,7 @@ function Hero({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
     <header className="hero">
       <Embers />
       <div className="hero-inner">
-        <p className="badge"><i className="dot" /> Convex Build Break · Week 1</p>
+        <p className="badge"><i className="dot" /> Convex Build Break · Week 2</p>
         <h1 className="h1">
           <span className="line"><span className="word">Your</span> <span className="word serif">repo,</span></span>
           <span className="line"><span className="word ember">roasted.</span></span>
