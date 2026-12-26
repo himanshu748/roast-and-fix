@@ -86,3 +86,7 @@ New design for the first screen and the run page. The first screen carries a rea
 ### 2026-12-27 - 0c2f1ee
 
 First live run of the check that proves a fix. The second roast of jonschlinkert/sort-asc wrote a script that failed on the old code and passed on the fixed code, and the repo's own test passed before and after. That run also showed the agent changing its mind inside the fix's description, so the description now drops anything said before a change of mind and is rewritten with both versions of the file in view (`server/explain.ts`, `server/agent.ts`, `convex/pipeline.ts`, `src/RoastView.tsx`). Checked with 44 local tests, a typecheck and a build.
+
+### 2026-12-27 - b3ca629
+
+Two more things that run showed. Signing out ended on a WorkOS error page; it now returns to the home page (`src/App.tsx`). In the before and after view a replaced line shares its place with the new one, and a last line whose newline changed is no longer marked as changed (`src/diff.ts`, `src/Burn.tsx`). Checked with 45 local tests, a typecheck, a build and a browser at phone and laptop size.
