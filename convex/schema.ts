@@ -47,6 +47,8 @@ export default defineSchema({
       v.literal("failed"),
     ),
     lang: v.optional(v.union(v.literal("en"), v.literal("hi"))),
+    /** Which pipeline made this roast, so an older one is never served again as if it were new. */
+    pipeline: v.optional(v.number()),
     step: v.string(),
     log: v.array(v.object({ at: v.number(), msg: v.string() })),
     verdict: v.optional(v.string()),

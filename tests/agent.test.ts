@@ -1,6 +1,6 @@
 import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { roastRepo, type RoastResult, type Verdict } from "../server/agent.ts";
+import { roastRepo, writeCheck, type RoastResult, type Verdict } from "../server/agent.ts";
 
 // The agent loop against a scripted Gemini, so the second try can be checked without spending quota.
 const realFetch = globalThis.fetch;
@@ -53,4 +53,15 @@ test("a model that fails on the second try doesn't lose the roast", async () => 
 test("a model that never answers still fails the run", async () => {
   replies = [400];
   await assert.rejects(run(async () => null), /Gemini 400/);
+});
+
+test("the check is asked for on its own, and a refusal reason goes with the second ask", async () => {
+  replies = [{ name: "submit_check", args: { code: "one" } }, { name: "submit_check", args: { code: "two" } }];
+  const change = { path: "a.js", old: "OLD", next: "NEW" };
+  assert.equal((await writeCheck(change, "fixes it")).code, "one");
+  assert.equal((await writeCheck(change, "fixes it", { code: "one", why: "it passes on the old code too" })).code, "two");
+  const ask = JSON.stringify(asked[1].contents);
+  assert.match(ask, /OLD/);
+  assert.match(ask, /it passes on the old code too/);
+  assert.deepEqual(asked[1].toolConfig.functionCallingConfig.allowedFunctionNames, ["submit_check"]);
 });

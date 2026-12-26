@@ -6,8 +6,8 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { initSentry, inOwnTrace } from "../server/sentry";
 import { RoastSandbox, WORKDIR } from "../server/sandbox";
-import { roastRepo, scrubPeople, tidyExplanation } from "../server/agent";
-import { PREPARE, baseline, testKind, tryFix, type Tried } from "../server/proof";
+import { roastRepo, scrubPeople, tidyExplanation, writeCheck } from "../server/agent";
+import { PREPARE, baseline, canProve, redToGreen, testKind, tryFix, type Tried } from "../server/proof";
 import { speak } from "../server/tts";
 import { streamReport } from "../server/report";
 import {
@@ -92,6 +92,27 @@ export const run = internalAction({
           const shipped = fixed ? result.fix : null;
           if (shipped) shipped.path = shipped.path.trim().replace(/^\.\//, "");
           if (fixed?.tests) tests.after = fixed.tests;
+          // Tests that still pass show no harm was done. A check that fails on the old code shows the fix was needed.
+          let check = fixed?.check;
+          if (fixed && shipped && !check && canProve(fixed.change)) {
+            await say("Asking the agent to prove the fix");
+            try {
+              let last: { code: string; why: string } | undefined;
+              for (let i = 0; i < 2 && !check && Date.now() - started < 6 * 60_000; i++) {
+                const wrote = await writeCheck(fixed.change, shipped.explanation, last);
+                usage.input += wrote.usage.input;
+                usage.output += wrote.usage.output;
+                const got = await redToGreen(box, fixed.change, wrote.code);
+                check = got.check;
+                if (got.why) last = { code: wrote.code, why: got.why };
+              }
+            } catch (e) {
+              Sentry.captureException(e); // the fix stands without it
+            }
+            await box.write(fixed.change.path, fixed.change.next);
+          }
+          if (check) await say("The check fails on the old code and passes on the fixed code");
+          else if (fixed && canProve(fixed.change)) await say("No check could prove this fix, so the page won't claim one");
           await ctx.runMutation(internal.roasts.saveRoast, {
             id: roastId,
             verdict: String(result.verdict).slice(0, 80),
@@ -107,7 +128,7 @@ export const run = internalAction({
             fixExplanation: shipped ? tidyExplanation(shipped.explanation) : undefined,
             fixDiff: fixed?.diff,
             tests,
-            check: fixed?.check,
+            check,
             refused: refused.length ? refused : undefined,
             tokens: usage,
             model,

@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
-import { PREPARE, baseline, broke, parseCounts, testKind, tryFix, type Box } from "../server/proof.ts";
+import { PREPARE, baseline, broke, canProve, parseCounts, redToGreen, testKind, tryFix, type Box } from "../server/proof.ts";
 
 // The same commands the sandbox runs, against a small git repo on this machine.
 const made: string[] = [];
@@ -120,4 +120,24 @@ test("worse means worse: tests that already failed don't block a fix that adds n
   assert.equal(broke(run(1, 5, 1), run(1)), true);
   assert.equal(broke(run(1, 5, 1), run(0, 6, 0)), false);
   assert.equal(broke(run(1), run(1)), false);
+});
+
+test("a check that is turned down says why, and the fixed file is left in place", async () => {
+  const r = odd();
+  const change = { path: "index.js", old: OLD, next: GOOD };
+  const why = async (code: string) => (await redToGreen(r.box, change, code)).why ?? "";
+  assert.match(await why(`require("node:assert").ok(true)`), /passes on the old code too/);
+  assert.match(await why(`throw new Error("typo here")`), /fails on the fixed code too:[\s\S]*typo here/);
+  assert.match(await why(`require("fs").readFileSync("index.js")`), /reads the file's text/);
+  assert.match(await why(""), /empty/);
+  assert.equal(r.read("index.js"), GOOD);
+  const good = await redToGreen(r.box, change, `require("node:assert").equal(require(process.cwd() + "/index.js")(-3), true)`);
+  assert.equal(good.check?.runtime, "node");
+  assert.equal(canProve({ path: "README.md", old: "a", next: "b" }), false);
+  assert.equal(canProve({ path: "a.js", old: null, next: "b" }), false);
+});
+test("Python code is checked the same way", async () => {
+  const r = repo({ "odd.py": "def odd(n):\n    return n == 1\n" });
+  const change = { path: "odd.py", old: "def odd(n):\n    return n == 1\n", next: "def odd(n):\n    return n % 2 == 1\n" };
+  assert.equal((await redToGreen(r.box, change, "from odd import odd\nassert odd(3)")).check?.runtime, "python");
 });

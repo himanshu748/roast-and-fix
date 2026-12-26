@@ -1,7 +1,7 @@
 import { Sentry } from "./sentry";
 import type { RoastSandbox } from "./sandbox";
 import { gemini } from "./gemini";
-import type { Fix } from "./proof";
+import type { Change, Fix } from "./proof";
 
 const AGENT = "Roast and Fix agent";
 
@@ -352,6 +352,53 @@ export async function roastRepo(
       }
       if (held) return finish(held);
       throw new Error("The agent never submitted a roast");
+    },
+  );
+}
+
+const CHECK_SYSTEM = `You prove that a code fix works. You get one file before and after the fix. Write one short script that runs the code, passes on the new version and fails on the old one.
+JavaScript: CommonJS, run with node from the repo root. Load the code with require(process.cwd() + "/path/to/file") and use node:assert. Python: run with python3 from the repo root, import the module and use assert.
+Use the exact input that was broken before. Never read the source file's text, never use the network, and use nothing but the standard library and the repo itself. Keep it under 20 lines.`;
+
+/** Asks for the red to green script on its own, because the agent often leaves it out of a long answer. */
+export async function writeCheck(
+  change: Change,
+  explanation: string,
+  last?: { code: string; why: string },
+): Promise<{ code: string; usage: { input: number; output: number } }> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("GEMINI_API_KEY is not set");
+  const ask = `File: ${change.path}\nWhat the fix does: ${explanation}\n\n== old version\n${change.old}\n\n== new version\n${change.next}${
+    last ? `\n\nYour last script was turned down: ${last.why}\n\n== last script\n${last.code}` : ""
+  }`;
+  return Sentry.startSpan(
+    {
+      op: "gen_ai.chat",
+      name: "chat check",
+      attributes: { "gen_ai.operation.name": "chat", "gen_ai.provider.name": "gcp.gemini", "gen_ai.agent.name": AGENT, "roast.check.retry": Boolean(last) },
+    },
+    async (span) => {
+      const { res, model } = await gemini(key, "generateContent", {
+        systemInstruction: { parts: [{ text: CHECK_SYSTEM }] },
+        contents: [{ role: "user", parts: [{ text: ask }] }],
+        tools: [{ functionDeclarations: [{ name: "submit_check", description: "Submit the script.", parameters: { type: "OBJECT", properties: { code: { type: "STRING" } }, required: ["code"] } }] }],
+        toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["submit_check"] } },
+        generationConfig: { temperature: 0.2 },
+      });
+      if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      const json = (await res.json()) as any;
+      const usage = {
+        input: json.usageMetadata?.promptTokenCount ?? 0,
+        output: (json.usageMetadata?.candidatesTokenCount ?? 0) + (json.usageMetadata?.thoughtsTokenCount ?? 0),
+      };
+      span.setAttributes({
+        "gen_ai.request.model": model,
+        "gen_ai.response.model": json.modelVersion ?? model,
+        "gen_ai.usage.input_tokens": usage.input,
+        "gen_ai.usage.output_tokens": usage.output,
+      });
+      const parts: Part[] = json.candidates?.[0]?.content?.parts ?? [];
+      return { code: String(parts.find((p) => p.functionCall)?.functionCall?.args?.code ?? ""), usage };
     },
   );
 }

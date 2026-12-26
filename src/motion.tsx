@@ -162,7 +162,8 @@ export function CountUp({ value }: { value: number | null }) {
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [go, value]);
-  return <span ref={ref}>{value === null ? "–" : n}</span>;
+  // Until it scrolls into view the real number is on the page, for readers that never scroll.
+  return <span ref={ref}>{value === null ? "–" : go ? n : value}</span>;
 }
 
 /** An endless ticker. Pauses on hover and for reduced motion; the copy is aria-hidden. */

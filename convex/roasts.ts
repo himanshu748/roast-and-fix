@@ -26,6 +26,8 @@ const MAX_PER_USER_PER_DAY = 8;
 const MAX_ACTIVE_GLOBAL = 6;
 // A repo roasted in the last day is served from that roast instead of burning quota again.
 const REUSE_WINDOW_MS = 24 * 60 * 60_000;
+// Goes up when a roast records more than before, so a repo can be roasted again to get it.
+const PIPELINE = 2;
 const STALE_MS = 15 * 60_000;
 
 export const start = mutation({
@@ -59,7 +61,7 @@ export const start = mutation({
       .withIndex("by_repo", (q) => q.eq("repoUrl", url).gt("_creationTime", now - REUSE_WINDOW_MS))
       .order("desc")
       .collect();
-    const reusable = recent.find((r) => (r.lang ?? "en") === lang0 && r.status !== "failed");
+    const reusable = recent.find((r) => (r.lang ?? "en") === lang0 && r.status !== "failed" && r.pipeline === PIPELINE);
     if (reusable) return reusable._id;
     const running = await ctx.db
       .query("roasts")
@@ -75,6 +77,7 @@ export const start = mutation({
       userName: (identity.givenName ?? firstName ?? identity.name ?? "Someone").trim().split(/\s+/)[0].slice(0, 30) || "Someone",
       repoUrl: url,
       lang: lang0,
+      pipeline: PIPELINE,
       status: "queued",
       step: "Queued",
       log: [{ at: Date.now(), msg: "Roast queued" }],

@@ -12,8 +12,10 @@ export type TestRun = { exit: number; ms: number; passed?: number; failed?: numb
 export type Tests = { command?: string; before?: TestRun; after?: TestRun; note?: string };
 export type Check = { runtime: "node" | "python"; code: string };
 export type Fix = { path: string; explanation: string; new_content: string; proof_script?: string };
+/** The file the fix rewrites. old is null when the fix adds the file. */
+export type Change = { path: string; old: string | null; next: string };
 export type Tried =
-  | { ok: true; diff: string; tests?: TestRun; check?: Check }
+  | { ok: true; change: Change; diff: string; tests?: TestRun; check?: Check }
   | { ok: false; why: string; detail?: string };
 
 const TMP = "/tmp/roast";
@@ -187,26 +189,36 @@ export async function tryFix(box: Box, fix: Fix, before: { kind: TestKind | null
     tests = run;
   }
 
-  const check = await redToGreen(box, path, old, next, fix.proof_script);
+  const proof = fix.proof_script ? await redToGreen(box, { path, old, next }, fix.proof_script) : undefined;
   await box.write(path, next); // a test run or a script may have touched the file
-  return { ok: true, diff, tests, check };
+  return { ok: true, change: { path, old, next }, diff, tests, check: proof?.check };
 }
 
+/** Only code can be run before and after. Docs, config and new files have no old behavior to compare. */
+export const canProve = ({ path, old }: Change) => old !== null && /\.(?:[cm]?[jt]s|[jt]sx|py)$/.test(path);
+
 /**
- * The agent may write a small script that shows its fix works. It only counts when it passes on the
- * fixed code and fails on the old code; anything else is dropped without a word on the page.
+ * Runs a small script the agent wrote on the fixed code and then on the old code. It only counts when it
+ * passes and then fails. Anything else comes back with the reason, so the agent can write a better one.
  */
-async function redToGreen(box: Box, path: string, old: string | null, next: string, script?: string): Promise<Check | undefined> {
-  const code = script?.replace(/^\s*```\w*\n?|\n?```\s*$/g, "").trim();
-  if (!code || code.length > 3000 || old === null || !/\.(?:[cm]?[jt]s|[jt]sx|py)$/.test(path)) return;
+export async function redToGreen(box: Box, change: Change, script: string): Promise<{ check: Check; why?: undefined } | { check?: undefined; why: string }> {
+  const { path, old, next } = change;
+  const code = script.replace(/^\s*```\w*\n?|\n?```\s*$/g, "").trim();
+  if (!canProve(change) || old === null) return { why: "only a code fix can be checked this way" };
+  if (!code || code.length > 3000) return { why: "the script is empty or too long" };
+  if (/\breadFile(?:Sync)?\b|\bopen\(/.test(code)) return { why: "it reads the file's text instead of running the code" };
   const runtime = path.endsWith(".py") ? "python" : "node";
   const file = `${TMP}/check.${runtime === "python" ? "py" : "cjs"}`;
-  const go = async () =>
-    (await box.sh(`PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 timeout -k 2 20 ${runtime === "python" ? "python3" : "node"} ${file} </dev/null`, { timeout: 30 })).code;
+  const go = () =>
+    box.sh(`PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 timeout -k 2 20 ${runtime === "python" ? "python3" : "node"} ${file} 2>&1 </dev/null`, { timeout: 30, max: 1500 });
   await box.write(file, code);
-  if ((await go()) !== 0) return;
+  await box.write(path, next);
+  const green = await go();
+  if (green.code !== 0) return { why: `it fails on the fixed code too:\n${green.out}` };
   await box.write(path, old);
   const red = await go();
   await box.write(path, next);
-  return red !== 0 && red !== 124 && red !== 137 ? { runtime, code } : undefined;
+  if (red.code === 0) return { why: "it passes on the old code too, so it doesn't show what was broken" };
+  if (red.code === 124 || red.code === 137) return { why: "it never finishes on the old code" };
+  return { check: { runtime, code } };
 }

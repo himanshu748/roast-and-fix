@@ -149,7 +149,7 @@ function Landing({ onOpen }: { onOpen: (id: Id<"roasts">) => void }) {
             No template. The agent answers in OpenUI Lang, and the screen builds itself while it writes: a security mess
             gets a severity board, a tidy repo gets one nit and a short verdict.
           </Reveal>
-          <Numbers list={list ?? []} />
+          <Numbers list={list} />
         </div>
         <Reveal className="cook-demo" delay={120}>
           <DemoReport />
@@ -338,14 +338,15 @@ type Row = {
   mergeable?: boolean;
 };
 
-function Numbers({ list }: { list: Row[] }) {
+function Numbers({ list: rows }: { list: Row[] | undefined }) {
+  const list = rows ?? [];
   const served = list.filter((r) => r.status === "done");
   const scored = list.filter((r) => typeof r.score === "number");
   const avg = scored.length ? Math.round(scored.reduce((a, r) => a + (r.score ?? 0), 0) / scored.length) : null;
   const items: [number | null, string][] = [
-    [list.length, "repos on the grill"],
-    [served.length, "roasts served"],
-    [list.filter((r) => r.mergeable).length, "fixes passed review"],
+    [rows ? list.length : null, "repos on the grill"],
+    [rows ? served.length : null, "roasts served"],
+    [rows ? list.filter((r) => r.mergeable).length : null, "fixes passed review"],
     [avg, "average health"],
   ];
   return (
