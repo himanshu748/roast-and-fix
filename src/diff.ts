@@ -16,12 +16,24 @@ export function diffRows(diff: string): Row[] {
     else rows.push({ kind: "ctx", text: line.replace(/^ /, "") });
   }
   const out: Row[] = [];
-  for (let i = 0; i < rows.length; i++) {
-    const [a, b] = [rows[i], rows[i + 1]];
-    if (a.kind === "del" && b?.kind === "add" && a.text === b.text) {
-      out.push({ kind: "ctx", text: a.text });
-      i++;
-    } else out.push(a);
+  for (let i = 0; i < rows.length; ) {
+    let d = i;
+    while (rows[d]?.kind === "del") d++;
+    let a = d;
+    while (rows[a]?.kind === "add") a++;
+    if (d === i || a === d) {
+      out.push(rows[i++]);
+      continue;
+    }
+    // Only the ends can match: git already pulls out equal lines, apart from a last line whose newline changed.
+    const [dels, adds] = [rows.slice(i, d), rows.slice(d, a)];
+    const tail: Row[] = [];
+    while (dels.length && adds.length && dels.at(-1)!.text === adds.at(-1)!.text) {
+      tail.unshift({ kind: "ctx", text: dels.pop()!.text });
+      adds.pop();
+    }
+    out.push(...dels, ...adds, ...tail);
+    i = a;
   }
   return out;
 }
@@ -31,6 +43,27 @@ export function excerpt(rows: Row[], max: number): Row[] {
   const code = rows.filter((r) => r.kind !== "hunk");
   const first = code.findIndex((r) => r.kind !== "ctx");
   if (first < 0) return code.slice(0, max);
-  const from = Math.max(0, Math.min(first - 2, code.length - max));
+  let from = Math.max(0, Math.min(first - 2, code.length - max));
+  while (code[from].kind === "ctx" && !code[from].text.trim()) from++;
   return code.slice(from, from + max);
+}
+
+export type Pair = { old?: string; next?: string; same: boolean };
+
+/** Rows side by side: a removed line shares its place with the line that took over from it. */
+export function pairRows(rows: Row[]): Pair[] {
+  const out: Pair[] = [];
+  for (let i = 0; i < rows.length; ) {
+    if (rows[i].kind === "ctx" || rows[i].kind === "hunk") {
+      out.push({ old: rows[i].text, next: rows[i].text, same: true });
+      i++;
+      continue;
+    }
+    const block: Row[] = [];
+    while (rows[i]?.kind === "del" || rows[i]?.kind === "add") block.push(rows[i++]);
+    const dels = block.filter((r) => r.kind === "del");
+    const adds = block.filter((r) => r.kind === "add");
+    for (let n = 0; n < Math.max(dels.length, adds.length); n++) out.push({ old: dels[n]?.text, next: adds[n]?.text, same: false });
+  }
+  return out;
 }

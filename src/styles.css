@@ -439,9 +439,10 @@ span[data-part] { display: inline-block; }
 .burn-code { grid-area: 1 / 1; margin: 0; font: inherit; padding: 6px 0 18px; background: #080605; }
 .burn-code.old { clip-path: inset(0 0 0 var(--x)); }
 .burn-code.new { clip-path: inset(0 calc(100% - var(--x)) 0 0); }
-.burn-code span { display: block; padding: 0 16px; border-left: 3px solid transparent; }
+.burn-code span { display: grid; padding: 0 16px; border-left: 3px solid transparent; }
 .burn-code code { background: none; padding: 0; border-radius: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; color: #cfc4b8; }
-.burn-code .blank code { visibility: hidden; }
+.burn-code code { grid-area: 1 / 1; }
+.burn-code .blank code, .burn-code .other { visibility: hidden; }
 .old .changed { background: rgba(255, 90, 46, 0.13); border-left-color: #ff5a2e; } .old .changed code { color: #ffb3a0; }
 .new .changed { background: rgba(61, 220, 151, 0.12); border-left-color: var(--good); } .new .changed code { color: #a4f5cf; }
 .burn-tag { position: absolute; top: 10px; font: 600 0.78rem var(--sans); transition: opacity 0.3s; }

@@ -107,3 +107,6 @@ Built for Convex Build Break: started in Week 1 (Dec 14 to Dec 20, 2026), improv
 - The fix's description showed the agent changing its mind: it began with a `.gitignore` idea, then "Wait, index.js uses localeCompare". The old rule kept the first two sentences, which was the wrong two. Now everything before a change of mind is dropped, on old runs too.
 - The question that asks for the check has both versions of the file in view, so it now also writes the one-line description.
 - Some networks block the live connection. The page now shows the last answer it got over a plain request.
+- Signing out landed on a WorkOS error page, because the project has no homepage set there. The app now ends the session in the background and returns to its own home page.
+- The before and after view marked `};` as changed when only the file's last newline had, and left a gap where a line was replaced. A replaced line now shares its place with the line that took over.
+- Local checks: 45 tests, typecheck, build and a browser at phone and laptop size.

@@ -126,7 +126,7 @@ export default function App() {
           {isLoading && !user ? null : isAuthenticated || user ? (
             <>
               <span className="who">{user?.firstName ?? user?.email}</span>
-              <button className="btn ghost sm" onClick={() => signOut()}>Sign out</button>
+              <button className="btn ghost sm" onClick={() => void signOut({ navigate: false }).finally(() => window.location.replace("/"))}>Sign out</button>
             </>
           ) : (
             <button className="btn ghost sm" onClick={() => signIn()}>Sign in</button>

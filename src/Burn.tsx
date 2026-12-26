@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { reducedMotion } from "./motion";
-import type { Row } from "./diff";
+import { pairRows, type Row } from "./diff";
 
 const OLD = 0;
 const NEW = 100;
@@ -95,16 +95,20 @@ export function Burn({ rows, loop = false }: { rows: Row[]; loop?: boolean }) {
   );
 }
 
-/** Both layers hold every row, so the lines stay level. A row that isn't in this version is left blank. */
+/** Both layers hold the text of both versions, so the lines stay level, and each shows only its own. */
 function Layer({ rows, side }: { rows: Row[]; side: "old" | "new" }) {
-  const blank = side === "old" ? "add" : "del";
+  const pairs = useMemo(() => pairRows(rows), [rows]);
   return (
     <pre className={`burn-code ${side}`} aria-hidden="true">
-      {rows.map((r, i) => (
-        <span key={i} className={r.kind === "ctx" || r.kind === "hunk" ? r.kind : r.kind === blank ? "blank" : "changed"}>
-          <code>{r.text || " "}</code>
-        </span>
-      ))}
+      {pairs.map((p, i) => {
+        const [mine, other] = side === "old" ? [p.old, p.next] : [p.next, p.old];
+        return (
+          <span key={i} className={p.same ? "ctx" : mine === undefined ? "blank" : "changed"}>
+            <code>{mine || " "}</code>
+            {!p.same && other !== undefined && <code className="other">{other || " "}</code>}
+          </span>
+        );
+      })}
     </pre>
   );
 }
