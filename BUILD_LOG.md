@@ -100,3 +100,10 @@ Built for Convex Build Break: started in Week 1 (Dec 14 to Dec 20, 2026), improv
 - Git lists the last line as removed and added when only the file's final newline changed. The new view shows it as unchanged.
 - The run page said the score, the verdict and the roast twice. The report keeps to what else it found.
 - Local checks: 42 tests, typecheck, build and a browser at seven widths from 360 to 1920 px, with and without reduced motion.
+
+## Dec 27: the first check that went from red to green
+
+- Roasted jonschlinkert/sort-asc again on the live site. The agent wrote a check, it failed on the old code and passed on the fixed code, and the page said "Broken before. Works now." The roast, the fix and both checks took about 20 seconds, before the voice and Entire's review.
+- The fix's description showed the agent changing its mind: it began with a `.gitignore` idea, then "Wait, index.js uses localeCompare". The old rule kept the first two sentences, which was the wrong two. Now everything before a change of mind is dropped, on old runs too.
+- The question that asks for the check has both versions of the file in view, so it now also writes the one-line description.
+- Some networks block the live connection. The page now shows the last answer it got over a plain request.

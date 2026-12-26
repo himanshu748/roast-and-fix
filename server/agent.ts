@@ -358,14 +358,15 @@ export async function roastRepo(
 
 const CHECK_SYSTEM = `You prove that a code fix works. You get one file before and after the fix. Write one short script that runs the code, passes on the new version and fails on the old one.
 JavaScript: CommonJS, run with node from the repo root. Load the code with require(process.cwd() + "/path/to/file") and use node:assert. Python: run with python3 from the repo root, import the module and use assert.
-Use the exact input that was broken before. Never read the source file's text, never use the network, and use nothing but the standard library and the repo itself. Keep it under 20 lines.`;
+Use the exact input that was broken before. Never read the source file's text, never use the network, and use nothing but the standard library and the repo itself. Keep it under 20 lines.
+Also give a summary: one plain sentence that says what the new version does differently and why it matters, for a developer who sees only that line. No thinking out loud.`;
 
 /** Asks for the red to green script on its own, because the agent often leaves it out of a long answer. */
 export async function writeCheck(
   change: Change,
   explanation: string,
   last?: { code: string; why: string },
-): Promise<{ code: string; usage: { input: number; output: number } }> {
+): Promise<{ code: string; summary?: string; usage: { input: number; output: number } }> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
   const ask = `File: ${change.path}\nWhat the fix does: ${explanation}\n\n== old version\n${change.old}\n\n== new version\n${change.next}${
@@ -381,7 +382,7 @@ export async function writeCheck(
       const { res, model } = await gemini(key, "generateContent", {
         systemInstruction: { parts: [{ text: CHECK_SYSTEM }] },
         contents: [{ role: "user", parts: [{ text: ask }] }],
-        tools: [{ functionDeclarations: [{ name: "submit_check", description: "Submit the script.", parameters: { type: "OBJECT", properties: { code: { type: "STRING" } }, required: ["code"] } }] }],
+        tools: [{ functionDeclarations: [{ name: "submit_check", description: "Submit the script.", parameters: { type: "OBJECT", properties: { code: { type: "STRING" }, summary: { type: "STRING" } }, required: ["code", "summary"] } }] }],
         toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["submit_check"] } },
         generationConfig: { temperature: 0.2 },
       });
@@ -398,7 +399,8 @@ export async function writeCheck(
         "gen_ai.usage.output_tokens": usage.output,
       });
       const parts: Part[] = json.candidates?.[0]?.content?.parts ?? [];
-      return { code: String(parts.find((p) => p.functionCall)?.functionCall?.args?.code ?? ""), usage };
+      const args = parts.find((p) => p.functionCall)?.functionCall?.args;
+      return { code: String(args?.code ?? ""), summary: args?.summary ? String(args.summary) : undefined, usage };
     },
   );
 }
@@ -428,14 +430,4 @@ export function scrubPeople<T extends { verdict: string; roast_english: string; 
     return kept || text;
   };
   return { ...r, verdict: clean(r.verdict) ?? r.verdict, roast_english: clean(r.roast_english) ?? r.roast_english, roast_hindi: clean(r.roast_hindi) };
-}
-
-/** Keeps a fix explanation to its first two sentences, so the agent's working notes never reach the page. */
-export function tidyExplanation(text: string | undefined): string {
-  if (!text) return "";
-  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
-  const firstPara = lines.find((l) => !/^(okay|ok|let me|i will|i'll|first|now|wait|hmm|thinking)\b/i.test(l)) ?? lines[0] ?? "";
-  // Split only where a stop is followed by a space or the end, so ".eslintcache" or "v1.2" stay whole.
-  const sentences = firstPara.split(/(?<=[.!?])\s+/).filter(Boolean);
-  return sentences.slice(0, 2).join(" ").trim().slice(0, 300);
 }

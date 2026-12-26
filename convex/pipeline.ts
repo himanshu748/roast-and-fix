@@ -6,7 +6,8 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { initSentry, inOwnTrace } from "../server/sentry";
 import { RoastSandbox, WORKDIR } from "../server/sandbox";
-import { roastRepo, scrubPeople, tidyExplanation, writeCheck } from "../server/agent";
+import { roastRepo, scrubPeople, writeCheck } from "../server/agent";
+import { tidyExplanation } from "../server/explain";
 import { PREPARE, baseline, canProve, redToGreen, testKind, tryFix, type Tried } from "../server/proof";
 import { speak } from "../server/tts";
 import { streamReport } from "../server/report";
@@ -104,6 +105,8 @@ export const run = internalAction({
                 usage.output += wrote.usage.output;
                 const got = await redToGreen(box, fixed.change, wrote.code);
                 check = got.check;
+                // Written with both versions in view, so it describes the fix that shipped and not the one it first had in mind.
+                if (tidyExplanation(wrote.summary)) shipped.explanation = tidyExplanation(wrote.summary);
                 if (got.why) last = { code: wrote.code, why: got.why };
               }
             } catch (e) {

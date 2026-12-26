@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { FunctionReturnType } from "convex/server";
 import { Renderer } from "@openuidev/react-lang";
 import { api } from "../convex/_generated/api";
+import { tidyExplanation } from "../server/explain";
 import type { Id } from "../convex/_generated/dataModel";
 import type { Preview } from "./App";
 import { Burn } from "./Burn";
@@ -104,7 +105,7 @@ function Run({ r }: { r: NonNullable<FunctionReturnType<typeof api.roasts.get>> 
           {rows.length > 0 && (
             <Reveal as="section" className="panel fix-panel">
               <h2 className="act">The fix <code>{r.fixPath}</code></h2>
-              {r.fixExplanation && <p className="muted">{withCode(r.fixExplanation)}</p>}
+              {r.fixExplanation && <p className="muted">{withCode(tidyExplanation(r.fixExplanation))}</p>}
               {code.length <= 40 ? (
                 <>
                   <Burn rows={code} />
