@@ -82,4 +82,12 @@ Built for Convex Build Break: started in Week 1 (Dec 14 to Dec 20, 2026), improv
 - Tests that still pass show a fix did no harm, not that it helped. So for a code fix the agent can send a small check. It runs on the fixed code, then on the old code, and only pass then fail counts.
 - The fix used to live only in our Entire repo, behind a login. It now downloads as a patch.
 - The Daytona default image doesn't promise Node, and one public report says "npm failed". The sandbox now gets Node and npm from the npm registry when they're missing. Ran the same commands on is-odd, is-number, commander.js, cors and escape-string-regexp with Node hidden: all five installed and ran.
-- Local checks: 34 tests, typecheck, build and a browser at phone and laptop size. No live roast has run on this version yet.
+- Local checks: 34 tests, typecheck, build and a browser at phone and laptop size.
+
+## Dec 26: what the first live roast showed
+
+- jonschlinkert/sort-asc crashes when you sort numbers (`a.localeCompare is not a function`). The agent found it, fixed it, the repo's test passed before and after and Entire's review passed. Applied the patch by hand to a clean clone: numbers sort now.
+- The log said "Added Node to the sandbox", so the default image really has none. JavaScript repos roasted before Dec 25 never had their tests run.
+- The agent left out the check that proves the bug. It had used its four turns, and the check was one optional field in a long answer. Now it gets its own short question, with the old and new file, and one more go with the reason if the check is turned down.
+- The home page totals sat at 0 until you scrolled to them, which is what a crawler or a judging agent would read. The real numbers are there from the start now.
+- Local checks: 37 tests, typecheck, build and a browser at two sizes. The new question to the agent has not run live yet.

@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gemini-flash-lite-latest, gemini-flash-latest (fallback), assemblyai-tts-1-1
 - **Started:** 2026-12-16T09:07:31Z
-- **Last updated:** 2026-12-25T16:05:17Z
+- **Last updated:** 2026-12-26T15:05:52Z
 
 ## Partner evidence
 
@@ -73,4 +73,8 @@ Read the four fixes Entire had passed so far. All four were tiny and three chang
 
 Prove the fix. The sandbox runs the repo's own tests before the agent's fix and again after it, and undoes a fix that makes them worse. A refused fix goes back to the agent once with the reason. For code fixes the agent can also write a small check, which counts only when it fails on the old code and passes on the fixed code. The run page and the receipt show the results, including refused fixes, and the fix downloads as a patch for `git apply` (`server/proof.ts`, `server/agent.ts`, `convex/pipeline.ts`, `src/ProofPanel.tsx`, `src/RoastView.tsx`). The home page now features the run with the strongest evidence (`src/runEvidence.ts`).
 
-Checked with 34 local tests, which include real `git apply` and a scripted model for the second try, and by running the sandbox commands on five public repos with Node missing. No live roast has run on this version yet.
+Checked with 34 local tests, which include real `git apply` and a scripted model for the second try, and by running the sandbox commands on five public repos with Node missing. The first live roast on it, jonschlinkert/sort-asc, found a real crash (sorting numbers), fixed it with the repo's test passing before and after, and passed Entire's review.
+
+### 2026-12-26 - 717179c
+
+What the sort-asc roast showed: the agent fixed the bug but left out the check that proves it. The app now asks for that check on its own, tells the agent why when one is turned down and gives it a second go. A check that only reads the file's text doesn't count (`server/agent.ts`, `server/proof.ts`, `convex/pipeline.ts`). A repo roasted by an older pipeline can be roasted again the same day (`convex/roasts.ts`). The home page totals no longer read 0 until you scroll to them (`src/motion.tsx`, `src/App.tsx`). 37 local tests pass. The new check has not run in a live roast yet.
