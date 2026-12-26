@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
 import { ConvexHttpClient } from "convex/browser";
 import { useConvexAuth, useQuery } from "convex/react";
+import { getFunctionName } from "convex/server";
 import type { FunctionReference, FunctionArgs, FunctionReturnType } from "convex/server";
 
 const http = new ConvexHttpClient(import.meta.env.VITE_CONVEX_URL as string);
+
+/** The last answer to each query, so a page opened again shows it at once while the live one loads. */
+const last = new Map<string, unknown>();
+/** The live socket has already failed to answer once, so don't make the reader wait for it again. */
+let quiet = false;
 
 /**
  * useQuery, but if the live socket hasn't answered within a few seconds (some proxies and
@@ -11,28 +17,33 @@ const http = new ConvexHttpClient(import.meta.env.VITE_CONVEX_URL as string);
  */
 export function useLiveQuery<Q extends FunctionReference<"query">>(query: Q, args: FunctionArgs<Q>) {
   const live = useQuery(query, args);
-  const [fallback, setFallback] = useState<FunctionReturnType<Q> | undefined>(undefined);
-  const key = JSON.stringify(args);
+  const key = getFunctionName(query) + JSON.stringify(args);
+  const [fallback, setFallback] = useState(() => last.get(key) as FunctionReturnType<Q> | undefined);
   useEffect(() => {
-    if (live !== undefined) return;
+    if (live !== undefined) {
+      last.set(key, live);
+      quiet = false;
+      return;
+    }
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
         const v = await http.query(query, args);
+        last.set(key, v);
         if (!stop) setFallback(v);
       } catch {
         /* keep waiting for the socket */
       }
       if (!stop) timer = setTimeout(poll, 4000);
     };
-    timer = setTimeout(poll, 5000);
+    timer = setTimeout(() => ((quiet = true), void poll()), quiet ? 0 : 3000);
     return () => {
       stop = true;
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live === undefined, key]);
+  }, [live, key]);
   return live ?? fallback;
 }
 

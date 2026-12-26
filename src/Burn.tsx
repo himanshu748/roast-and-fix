@@ -6,8 +6,8 @@ const OLD = 0;
 const NEW = 100;
 const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 const wait = (ms: number) => ({ to: null, ms }) as const;
-/** Old code, fire crosses, fixed code. The loop then goes back and does it again. */
-const ONCE = [wait(900), { to: NEW, ms: 2200 }] as const;
+/** Old code, fire crosses, fixed code. The loop starts on the old code, goes back and does it again. */
+const ONCE = [wait(300), { to: OLD, ms: 700 }, wait(700), { to: NEW, ms: 2200 }] as const;
 const LOOP = [wait(1600), { to: NEW, ms: 2400 }, wait(4200), { to: OLD, ms: 1100 }] as const;
 
 /**
@@ -34,8 +34,9 @@ export function Burn({ rows, loop = false }: { rows: Row[]; loop?: boolean }) {
     let raf = 0;
     let step = 0;
     let began = 0;
-    let from = OLD;
-    let at = OLD;
+    // Off screen both versions show, half each, for readers that never scroll here.
+    let at = loop ? OLD : 50;
+    let from = at;
     let seen = false;
     const plan = loop ? LOOP : ONCE;
     const tick = (now: number) => {
@@ -54,7 +55,7 @@ export function Burn({ rows, loop = false }: { rows: Row[]; loop?: boolean }) {
       }
       raf = requestAnimationFrame(tick);
     };
-    place(OLD);
+    place(at);
     const io = new IntersectionObserver(
       ([e]) => {
         cancelAnimationFrame(raf);
