@@ -430,6 +430,7 @@ span[data-part] { display: inline-block; }
 .spoken .w:hover { color: #ffc27a; }
 .deck { display: flex; align-items: center; gap: 18px; margin-top: clamp(20px, 3vw, 32px); }
 .deck time { flex: none; min-width: 2.6em; text-align: right; font: 0.88rem var(--mono); color: var(--mut); font-variant-numeric: tabular-nums; }
+.save-voice { flex: none; font-size: 0.85rem; white-space: nowrap; }
 .wave { position: relative; flex: 1; min-width: 0; height: 46px; display: flex; align-items: center; gap: clamp(1px, 0.35vw, 4px); }
 .wave i { flex: 1; min-width: 0; border-radius: 4px; background: rgba(255, 220, 190, 0.2); transition: background 0.2s, height 0.6s var(--ease); }
 .wave i.past { background: linear-gradient(#ffc14d, #ff5a1e); }
@@ -525,7 +526,7 @@ span[data-part] { display: inline-block; }
 .stack .k { background: linear-gradient(90deg, #ffc14d, #ff6a1f 45%, var(--fg) 55%); background-size: 230% 100%; background-position: 100% 0; -webkit-background-clip: text; background-clip: text; color: transparent; transition: background-position 0.6s var(--ease); padding-bottom: 0.1em; width: fit-content; }
 .stack > li:hover .k { background-position: 0 0; }
 @media (max-width: 560px) {
-  .deck { flex-wrap: wrap; gap: 14px; } .deck time { order: 2; margin-left: auto; } .wave { order: 3; flex: 1 1 100%; }
+  .deck { flex-wrap: wrap; gap: 14px; } .deck time { order: 2; margin-left: auto; } .save-voice { order: 2; } .wave { order: 3; flex: 1 1 100%; }
   .pipe li { font-size: 0.8rem; }
   .vhead { gap: 18px; } .vhead .share { width: 100%; }
 }

@@ -128,10 +128,33 @@ export function SpokenRoast({ src, text, hindi }: { src?: string | null; text: s
             <input type="range" min={0} max={v.length || 0} step={0.1} value={v.time} aria-label="Move through the roast" aria-valuetext={`${clock(v.time)} of ${clock(v.length)}`} onChange={(e) => v.seek(Number(e.target.value))} />
           </div>
           <time>{clock(v.started ? v.time : v.length)}</time>
+          <SaveVoice src={src} />
         </div>
       )}
     </section>
   );
+}
+
+/** The sound is on another address, where a plain download link would only open it, so it is fetched first. */
+function SaveVoice({ src }: { src: string }) {
+  const [said, setSaid] = useState<string | null>(null);
+  const keep = async () => {
+    setSaid("Saving");
+    try {
+      const got = await fetch(src);
+      if (!got.ok) throw new Error(String(got.status));
+      const url = URL.createObjectURL(await got.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: "roast.wav" });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setSaid(null);
+    } catch {
+      setSaid("Try again");
+    }
+  };
+  return <button type="button" className="link save-voice" aria-live="polite" onClick={() => void keep()}>{said ?? "Save voice"}</button>;
 }
 
 /** The small version on the home page: a play button and the sentence being said. */
