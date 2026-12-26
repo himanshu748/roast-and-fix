@@ -91,3 +91,12 @@ Built for Convex Build Break: started in Week 1 (Dec 14 to Dec 20, 2026), improv
 - The agent left out the check that proves the bug. It had used its four turns, and the check was one optional field in a long answer. Now it gets its own short question, with the old and new file, and one more go with the reason if the check is turned down.
 - The home page totals sat at 0 until you scrolled to them, which is what a crawler or a judging agent would read. The real numbers are there from the start now.
 - Local checks: 37 tests, typecheck, build and a browser at two sizes. The new question to the agent has not run live yet.
+
+## Dec 26: the design
+
+- Took a picture of the whole page without scrolling, the way a crawler or a judging agent would. Everything under the first screen was blank, because sections faded in on scroll. They now move into place but are never hidden.
+- The right half of the first screen was empty. It now holds a real run: the roast with a play button, and the old code turning into the fixed code behind a line of fire. The line can be dragged, also from the keyboard.
+- Word timing without a transcript with times: the browser reads the recording, finds the pauses and spreads the words over the speech in between, longer words taking longer. It's an estimate, so a word can be slightly early or late.
+- Git lists the last line as removed and added when only the file's final newline changed. The new view shows it as unchanged.
+- The run page said the score, the verdict and the roast twice. The report keeps to what else it found.
+- Local checks: 42 tests, typecheck, build and a browser at seven widths from 360 to 1920 px, with and without reduced motion.

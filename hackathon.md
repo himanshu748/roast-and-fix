@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gemini-flash-lite-latest, gemini-flash-latest (fallback), assemblyai-tts-1-1
 - **Started:** 2026-12-16T09:07:31Z
-- **Last updated:** 2026-12-26T15:05:52Z
+- **Last updated:** 2026-12-26T15:48:20Z
 
 ## Partner evidence
 
@@ -78,3 +78,7 @@ Checked with 34 local tests, which include real `git apply` and a scripted model
 ### 2026-12-26 - 717179c
 
 What the sort-asc roast showed: the agent fixed the bug but left out the check that proves it. The app now asks for that check on its own, tells the agent why when one is turned down and gives it a second go. A check that only reads the file's text doesn't count (`server/agent.ts`, `server/proof.ts`, `convex/pipeline.ts`). A repo roasted by an older pipeline can be roasted again the same day (`convex/roasts.ts`). The home page totals no longer read 0 until you scroll to them (`src/motion.tsx`, `src/App.tsx`). 37 local tests pass. The new check has not run in a live roast yet.
+
+### 2026-12-26 - 15c17d2
+
+New design for the first screen and the run page. The first screen carries a real finished run: play its roast, and watch a line of fire turn the old code into the fixed code, or drag it (`src/Burn.tsx`, `src/diff.ts`). On a run page the roast lights up word by word as the voice says it, timed from the sound itself, and pressing a word plays from there (`src/Voice.tsx`, `src/caption.ts`). A card's score, name and verdict grow into the run's page and shrink back, and going back lands where you left (`src/morph.ts`). A roast in progress shows what the agent is doing and for how long. The repo box says what's wrong before you sign in and points to an earlier run of the same repo. Sections used to stay hidden until you scrolled to them; now they are always there. All motion respects the reduced motion setting. Checked with 42 local tests and in a browser from 360 to 1920 px wide.
