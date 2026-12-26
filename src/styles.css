@@ -289,8 +289,11 @@ code { font-family: var(--mono); font-size: 0.85em; background: rgba(255, 220, 1
 .ou-roast { margin: 0; padding: 4px 0 4px 20px; border-left: 3px solid; border-image: var(--ember) 1; font: italic 400 1.45rem/1.35 var(--serif); }
 .ou-roast:lang(hi), .deva { font-family: var(--deva); font-style: normal; }
 .ou-statrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 10px; }
+@media (max-width: 560px) { .ou-statrow:has(.ou-stat:nth-child(4)) { grid-template-columns: 1fr 1fr; } }
 .ou-stat { padding: 14px; border-radius: 14px; background: var(--card2); border: 1px solid var(--line); }
 .ou-stat b { display: block; font: 800 1.6rem/1 var(--display); }
+/* The agent sometimes writes words here, not a number. Two lines of these are as tall as one big figure. */
+.ou-stat.long b { font-size: 0.95rem; line-height: 1.15; letter-spacing: -0.01em; min-height: 1.6rem; overflow-wrap: anywhere; }
 .ou-stat span { color: var(--mut); font-size: 0.82rem; }
 .ou-stat.t-fire b { color: #ff8a60; } .ou-stat.t-warn b { color: var(--warn); } .ou-stat.t-good b { color: var(--good); }
 .ou-issues h4, .ou-fix h4 { margin: 0 0 10px; font: 700 1rem var(--display); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

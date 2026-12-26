@@ -54,7 +54,7 @@ const Stat = defineComponent({
   description: "One small metric tile, e.g. Stat(\"TODOs\", \"14\", \"warn\").",
   props: z.object({ label: z.string(), value: z.string(), tone: tone.optional() }),
   component: ({ props }) => (
-    <div className={`ou-stat t-${props.tone ?? "info"}`}>
+    <div className={`ou-stat t-${props.tone ?? "info"}${String(props.value ?? "").length > 5 ? " long" : ""}`}>
       <b>{props.value}</b>
       <span>{props.label}</span>
     </div>
