@@ -13,6 +13,16 @@ export function Embers() {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    // One glowing dot, drawn once and stamped for every spark, so phones keep up.
+    const spark = document.createElement("canvas");
+    spark.width = spark.height = 64;
+    const dot = spark.getContext("2d")!;
+    const g = dot.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, "rgba(255, 205, 110, 1)");
+    g.addColorStop(0.4, "rgba(255, 80, 20, 0.35)");
+    g.addColorStop(1, "rgba(255, 60, 0, 0)");
+    dot.fillStyle = g;
+    dot.fillRect(0, 0, 64, 64);
     const still = reducedMotion();
     let w = 0, h = 0, dpr = 1, raf = 0, visible = true;
     const pointer = { x: -1, y: -1, heat: 0 };
@@ -44,15 +54,11 @@ export function Embers() {
       for (const p of ps) {
         const t = p.life / p.max;
         const a = Math.sin(Math.PI * t) * 0.9;
-        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 6);
-        g.addColorStop(0, `rgba(255, ${170 + Math.round(60 * (1 - t))}, 90, ${a})`);
-        g.addColorStop(0.4, `rgba(255, 80, 20, ${a * 0.35})`);
-        g.addColorStop(1, "rgba(255, 60, 0, 0)");
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r * 6, 0, Math.PI * 2);
-        ctx.fill();
+        const d = p.r * 12;
+        ctx.globalAlpha = a;
+        ctx.drawImage(spark, p.x - d / 2, p.y - d / 2, d, d);
       }
+      ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
     };
     const tick = () => {

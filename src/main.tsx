@@ -6,6 +6,12 @@ import { AuthKitProvider, useAuth } from "@workos-inc/authkit-react";
 import { ConvexProviderWithAuthKit } from "@convex-dev/workos";
 import App from "./App";
 import { SafeWebSocket } from "./safeSocket";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/inter-tight";
+import "@fontsource-variable/jetbrains-mono";
+import "@fontsource/instrument-serif/400.css";
+import "@fontsource/instrument-serif/400-italic.css";
+import "@fontsource/tiro-devanagari-hindi/400.css";
 import "./styles.css";
 
 Sentry.init({

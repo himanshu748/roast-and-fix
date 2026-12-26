@@ -7,18 +7,8 @@ import {
 } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { check, gate, issue, tests } from "./schema";
+import { normalizeRepo } from "../server/repo";
 
-/**
- * Accepts what people actually paste: owner/repo, github.com/owner/repo,
- * www., http(s)://, .git, a trailing slash, /tree/main/..., ?tab=... or #readme.
- * Returns the canonical https://github.com/owner/repo, or null.
- */
-export function normalizeRepo(input: string): string | null {
-  const s = input.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "");
-  const m = s.match(/^(?:github\.com\/)?([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[\/?#].*)?$/i);
-  if (!m || m[2] === "." || m[2] === "..") return null;
-  return `https://github.com/${m[1]}/${m[2]}`;
-}
 const MAX_ACTIVE_PER_USER = 2;
 // The free tiers behind a roast (Gemini, Daytona, AssemblyAI) are shared by everyone,
 // so each person gets a daily budget and the whole app has a ceiling on concurrent runs.

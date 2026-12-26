@@ -7,6 +7,9 @@ export function RunReceiptPanel({ receipt, onDownload }: { receipt: Receipt; onD
     <section className="panel receipt-panel" aria-labelledby="receipt-heading">
       <h3 id="receipt-heading">Run receipt</h3>
       <p className="muted">What this run actually recorded. You can save it without rerunning the agent.</p>
+      <button type="button" className="btn ghost sm" onClick={onDownload}>Download JSON receipt</button>
+      <details className="fold">
+        <summary>What's in it</summary>
       <dl>
         {receipt.stages.map(({ name, note }) => <div key={name}><dt>{name}</dt><dd>{note}</dd></div>)}
         {receipt.tests?.beforeFix && (
@@ -25,7 +28,7 @@ export function RunReceiptPanel({ receipt, onDownload }: { receipt: Receipt; onD
           </dd>
         </div>
       </dl>
-      <button type="button" className="btn ghost sm" onClick={onDownload}>Download JSON receipt</button>
+      </details>
     </section>
   );
 }

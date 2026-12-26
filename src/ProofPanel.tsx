@@ -7,7 +7,7 @@ export function ProofPanel({ story, check }: { story: Story; check?: { runtime: 
   const { before, after } = story;
   return (
     <section className="panel proof" aria-labelledby="proof-heading">
-      <h3 id="proof-heading">{after || check ? "Did the fix work?" : "Tests"}</h3>
+      <h2 className="act" id="proof-heading">{after || check ? "Did it work?" : "Tests"}</h2>
       <p className={story.good ? "proof-head ok" : "proof-head"}>{story.headline}</p>
       {check && (
         <>

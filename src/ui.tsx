@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Reveal } from "./motion";
+import type { Row } from "./diff";
 
 export function Flame({ size = 22 }: { size?: number }) {
   return (
@@ -27,7 +28,7 @@ export function ScoreRing({ score, size = 52 }: { score?: number; size?: number 
   const s = typeof score === "number" ? Math.max(0, Math.min(100, Math.round(score))) : null;
   const tone = s === null ? "idle" : s >= 75 ? "good" : s >= 45 ? "warn" : "fire";
   return (
-    <div className={`ring t-${tone}`} style={{ width: size, height: size, ["--p" as string]: s ?? 0 }}>
+    <div className={`ring t-${tone}`} data-part="ring" style={{ width: size, height: size, ["--p" as string]: s ?? 0 }}>
       <span>{s ?? "…"}</span>
     </div>
   );
@@ -49,13 +50,12 @@ export function StatusPill({ status }: { status: string }) {
   );
 }
 
-export function Diff({ text }: { text: string }) {
-  const lines = text.split("\n").filter((l) => !/^(diff --git|index |new file mode|--- (?:a\/|\/dev\/null)|\+\+\+ b\/)/.test(l));
+export function Diff({ rows }: { rows: Row[] }) {
   return (
     <pre className="diff" tabIndex={0} aria-label="The change, line by line">
-      {lines.map((l, i) => (
-        <span key={i} className={l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : l.startsWith("@@") ? "hunk" : ""}>
-          {l || " "}
+      {rows.map((r, i) => (
+        <span key={i} className={r.kind}>
+          {(r.kind === "add" ? "+ " : r.kind === "del" ? "- " : r.kind === "hunk" ? "" : "  ") + r.text}
           {"\n"}
         </span>
       ))}
@@ -67,7 +67,7 @@ export function Section({ id, eyebrow, title, children }: { id?: string; eyebrow
   return (
     <section id={id} className="block">
       <Reveal as="p" className="eyebrow">{eyebrow}</Reveal>
-      <Reveal><h2 className="h2">{title}</h2></Reveal>
+      <Reveal><h2 className="h2 lit">{title}</h2></Reveal>
       {children}
     </section>
   );

@@ -1,58 +1,77 @@
-import { useLiveQuery } from "./live";
+import { useEffect, useMemo, useState } from "react";
+import type { FunctionReturnType } from "convex/server";
 import { Renderer } from "@openuidev/react-lang";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
+import type { Preview } from "./App";
+import { Burn } from "./Burn";
+import { diffRows } from "./diff";
+import { useLiveQuery } from "./live";
+import { Reveal } from "./motion";
 import { roastLibrary, withCode } from "./openui/library";
-import { useEffect, useRef, useState } from "react";
-import { Diff, ScoreRing, StatusPill, repoName } from "./ui";
+import { ProofPanel } from "./ProofPanel";
 import { evidenceStages, entireReview, proofStory, runReceipt } from "./runEvidence";
 import { RunReceiptPanel } from "./RunReceiptPanel";
-import { ProofPanel } from "./ProofPanel";
+import { Diff, Flame, ScoreRing, StatusPill, repoName, timeAgo } from "./ui";
+import { SpokenRoast } from "./Voice";
 
-export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: () => void }) {
-  const r = useLiveQuery(api.roasts.get, { id });
+export default function RoastView({ id, preview, onBack }: { id: Id<"roasts">; preview?: Preview; onBack: () => void }) {
+  const full = useLiveQuery(api.roasts.get, { id });
+  // The home page already knows the score and the verdict, so the header never waits for the rest.
+  const head = full ?? preview;
   // Name the tab after the roast, so a shared or bookmarked page says what it is.
   useEffect(() => {
-    if (!r) return;
+    if (!head) return;
     const prev = document.title;
-    document.title = `${repoName(r.repoUrl)}${typeof r.score === "number" ? ` · ${r.score}/100` : ""} · Roast and Fix`;
+    document.title = `${repoName(head.repoUrl)}${typeof head.score === "number" ? ` · ${head.score}/100` : ""} · Roast and Fix`;
     return () => void (document.title = prev);
-  }, [r?.repoUrl, r?.score]);
-  if (r === undefined) return <main className="view"><div className="skel big" /></main>;
-  if (r === null)
+  }, [head?.repoUrl, head?.score]);
+  if (full === null)
     return (
       <main className="view">
         <p className="empty">That roast doesn't exist. <button className="link" onClick={onBack}>Back to the grill</button></p>
       </main>
     );
+  if (!head) return <main className="view"><div className="skel big" /></main>;
+  const tokens = full?.tokens;
 
+  return (
+    <main className="view">
+      <button className="back" onClick={onBack}><span aria-hidden="true">←</span> All roasts</button>
+      <header className="vhead">
+        <ScoreRing score={head.score} size={104} />
+        <div className="vtitle">
+          <a className="vrepo" href={head.repoUrl} target="_blank" rel="noreferrer"><span data-part="repo">{repoName(head.repoUrl)}</span></a>
+          <h1 className="h3"><span data-part="verdict">{head.verdict ?? (head.status === "failed" ? "This one burnt" : "On the grill right now")}</span></h1>
+          <div className="vmeta">
+            <StatusPill status={head.status} />
+            <span>{head.lang === "hi" ? "हिन्दी" : "English"}</span>
+            <span>{timeAgo(head._creationTime)}</span>
+            {tokens && <span>{(tokens.input + tokens.output).toLocaleString()} tokens</span>}
+          </div>
+        </div>
+        <CopyLink />
+      </header>
+      {full ? <Run r={full} /> : <div className="skel big" />}
+    </main>
+  );
+}
+
+function Run({ r }: { r: NonNullable<FunctionReturnType<typeof api.roasts.get>> }) {
   const live = r.status === "queued" || r.status === "running" || r.status === "reviewing";
   const stages = evidenceStages(r);
   const review = entireReview(r);
   const receipt = runReceipt(r);
   const story = proofStory(r);
-  const downloadReceipt = () => save("roast-and-fix-receipt.json", JSON.stringify(receipt, null, 2) + "\n", "application/json");
+  const hindi = r.lang === "hi" && Boolean(r.roastHindi);
+  const rows = useMemo(() => (r.fixDiff ? diffRows(r.fixDiff) : []), [r.fixDiff]);
+  const code = useMemo(() => rows.filter((x) => x.kind !== "hunk"), [rows]);
   // Older runs kept only the first 200 lines of a diff, and half a patch doesn't apply.
   const patch = r.fixDiff?.startsWith("diff --git") && (r.tests || r.fixDiff.split("\n").length < 199) ? r.fixDiff : null;
+  const downloadReceipt = () => save("roast-and-fix-receipt.json", JSON.stringify(receipt, null, 2) + "\n", "application/json");
 
   return (
-    <main className="view">
-      <button className="link back" onClick={onBack}>← All roasts</button>
-      <header className="vhead">
-        <ScoreRing score={r.score} size={96} />
-        <div>
-          <a className="vrepo" href={r.repoUrl} target="_blank" rel="noreferrer">{repoName(r.repoUrl)}</a>
-          <h1 className="h3">{r.verdict ?? r.step}</h1>
-          <div className="vmeta">
-            <StatusPill status={r.status} />
-            <span>{r.lang === "hi" ? "हिन्दी" : "English"}</span>
-            {r.model && <span>{r.model}</span>}
-            {r.tokens && <span>{(r.tokens.input + r.tokens.output).toLocaleString()} tokens</span>}
-          </div>
-        </div>
-        <CopyLink />
-      </header>
-
+    <div className="run-body">
       <ol className="pipe" aria-label="Pipeline progress">
         {stages.map(({ name, state, note }) => (
           <li key={name} className={state} aria-label={name + ": " + note} title={note}>
@@ -61,51 +80,54 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
           </li>
         ))}
       </ol>
-      {live && <p className="step"><i className="dot" /> {r.step}</p>}
       {r.error && <p className="err box">{r.error}</p>}
+      {live && <Cooking log={r.log} />}
+      {r.roastText && <SpokenRoast src={r.audioUrl} text={hindi ? r.roastHindi! : r.roastText} hindi={hindi} />}
+      {hindi && (
+        <details className="fold">
+          <summary>Read it in English</summary>
+          <p>{r.roastText}</p>
+        </details>
+      )}
 
-      <div className="vgrid">
+      {(!live || r.report || rows.length > 0) && <div className="vgrid">
         <div className="vmain">
-          {r.audioUrl && <Player src={r.audioUrl} label={r.lang === "hi" ? "Hear it in Hindi" : "Hear it out loud"} />}
-
-          {r.report ? (
-            <div className="report-wrap" lang={r.lang === "hi" ? "hi" : undefined}>
-              <Renderer library={roastLibrary} response={r.report} isStreaming={!r.reportDone} />
-            </div>
-          ) : r.roastText ? (
-            <div className="report-wrap">
-              <blockquote className="ou-roast">{withCode(r.lang === "hi" && r.roastHindi ? r.roastHindi : r.roastText)}</blockquote>
-            </div>
-          ) : live ? (
-            <div className="report-wrap waiting">
-              <p>The agent is reading your code. The report will stream in here.</p>
-            </div>
-          ) : null}
-
-          {r.lang === "hi" && r.roastText && (
-            <details className="fold">
-              <summary>Read it in English</summary>
-              <p>{r.roastText}</p>
-            </details>
+          {r.report && (
+            <Reveal as="section" className={r.roastText ? "report-wrap in-run" : "report-wrap"}>
+              <h2 className="act">What it found</h2>
+              <div lang={r.lang === "hi" ? "hi" : undefined}>
+                <Renderer library={roastLibrary} response={r.report} isStreaming={!r.reportDone} />
+              </div>
+            </Reveal>
           )}
 
-          {story && <ProofPanel story={story} check={r.check} />}
-
-          {r.fixDiff && (
-            <section className="panel">
-              <h3>The diff <code>{r.fixPath}</code></h3>
-              {r.fixExplanation && <p className="muted">{r.fixExplanation}</p>}
-              <Diff text={r.fixDiff} />
+          {rows.length > 0 && (
+            <Reveal as="section" className="panel fix-panel">
+              <h2 className="act">The fix <code>{r.fixPath}</code></h2>
+              {r.fixExplanation && <p className="muted">{withCode(r.fixExplanation)}</p>}
+              {code.length <= 40 ? (
+                <>
+                  <Burn rows={code} />
+                  <details className="fold">
+                    <summary>See it line by line</summary>
+                    <Diff rows={rows} />
+                  </details>
+                </>
+              ) : (
+                <Diff rows={rows} />
+              )}
               {patch && (
                 <div className="take">
-                  <button type="button" className="btn ghost sm" onClick={() => save("roast-fix.patch", patch.endsWith("\n") ? patch : patch + "\n", "text/x-patch")}>
+                  <button type="button" className="btn fire sm" onClick={() => save("roast-fix.patch", patch.endsWith("\n") ? patch : patch + "\n", "text/x-patch")}>
                     Download the fix
                   </button>
                   <p className="muted">Then run <code>git apply roast-fix.patch</code> in your copy of the repo.</p>
                 </div>
               )}
-            </section>
+            </Reveal>
           )}
+
+          {story && <Reveal><ProofPanel story={story} check={r.check} /></Reveal>}
         </div>
 
         <aside className="vside">
@@ -117,9 +139,9 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
                 <ul className="gates">
                   {(r.gates ?? []).map((g) => (
                     <li key={g.key}>
-                      <b>{g.key}</b>
+                      <b>{g.key.replace(/_/g, " ")}</b>
                       <span className={`g g-${g.outcome ?? g.status}`}>{g.outcome ?? g.status}</span>
-                      {typeof g.findings === "number" && <em>{g.findings} findings</em>}
+                      {typeof g.findings === "number" && <em>{g.findings === 1 ? "1 finding" : `${g.findings} findings`}</em>}
                     </li>
                   ))}
                 </ul>
@@ -139,8 +161,28 @@ export default function RoastView({ id, onBack }: { id: Id<"roasts">; onBack: ()
             </ul>
           </details>
         </aside>
-      </div>
-    </main>
+      </div>}
+    </div>
+  );
+}
+
+/** While a roast is being made: what it's doing now, what it just did and how long it has taken. */
+function Cooking({ log }: { log: { at: number; msg: string }[] }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const secs = Math.max(0, Math.round((now - (log[0]?.at ?? now)) / 1000));
+  const last = log.slice(-4);
+  return (
+    <section className="cooking" aria-label="What the agent is doing">
+      <div className="fire-pot" aria-hidden="true"><Flame size={84} /><i /><i /><i /></div>
+      <ol role="log" aria-live="polite">
+        {last.map((l, i) => <li key={`${l.at}-${l.msg}`} className={i === last.length - 1 ? "now" : ""}>{l.msg}</li>)}
+      </ol>
+      <time>{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}</time>
+    </section>
   );
 }
 
@@ -172,72 +214,4 @@ function CopyLink() {
     }
   };
   return <button className="btn ghost sm share" aria-live="polite" onClick={copy}>{said ?? "Copy link"}</button>;
-}
-
-/** A custom audio player: one big button, a scrubbable bar and bars that move while it plays. */
-function Player({ src, label }: { src: string; label: string }) {
-  const audio = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [t, setT] = useState(0);
-  const [d, setD] = useState(0);
-  useEffect(() => {
-    const a = audio.current;
-    if (!a) return;
-    const time = () => setT(a.currentTime);
-    const meta = () => setD(Number.isFinite(a.duration) ? a.duration : 0);
-    const end = () => setPlaying(false);
-    a.addEventListener("timeupdate", time);
-    a.addEventListener("loadedmetadata", meta);
-    a.addEventListener("durationchange", meta);
-    a.addEventListener("ended", end);
-    return () => {
-      a.removeEventListener("timeupdate", time);
-      a.removeEventListener("loadedmetadata", meta);
-      a.removeEventListener("durationchange", meta);
-      a.removeEventListener("ended", end);
-    };
-  }, []);
-  const toggle = () => {
-    const a = audio.current;
-    if (!a) return;
-    if (a.paused) a.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
-    else {
-      a.pause();
-      setPlaying(false);
-    }
-  };
-  const fmt = (x: number) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
-  return (
-    <div className={playing ? "player on" : "player"}>
-      <audio ref={audio} src={src} preload="metadata" />
-      <button className="play" onClick={toggle} aria-label={playing ? "Pause the roast" : "Play the roast"}>
-        {playing ? (
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
-        ) : (
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z" /></svg>
-        )}
-      </button>
-      <div className="pl-body">
-        <div className="pl-top">
-          <span>{label}</span>
-          <span className="bars" aria-hidden="true">{Array.from({ length: 14 }, (_, i) => <i key={i} style={{ animationDelay: `${(i * 97) % 600}ms` }} />)}</span>
-          <time>{fmt(t)} / {fmt(d)}</time>
-        </div>
-        <input
-          className="scrub"
-          type="range"
-          min={0}
-          max={d || 0}
-          step={0.1}
-          value={t}
-          aria-label="Seek"
-          onChange={(e) => {
-            const a = audio.current;
-            if (a) a.currentTime = Number(e.target.value);
-          }}
-          style={{ ["--pct" as string]: d ? `${(t / d) * 100}%` : "0%" }}
-        />
-      </div>
-    </div>
-  );
 }
