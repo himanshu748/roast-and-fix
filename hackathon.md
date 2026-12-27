@@ -89,3 +89,7 @@ First live run of the check that proves a fix. The second roast of jonschlinkert
 ### 2026-12-27 - b3ca629
 
 Two more things that run showed. Signing out ended on a WorkOS error page; it now returns to the home page (`src/App.tsx`). In the before and after view a replaced line shares its place with the new one, and a last line whose newline changed is no longer marked as changed (`src/diff.ts`, `src/Burn.tsx`). Checked with 45 local tests, a typecheck, a build and a browser at phone and laptop size.
+
+### 2026-12-27 - 8749f07
+
+Took out the spoken roast. The player, the Save voice button, the Voice step and the AssemblyAI call are gone (`src/RoastView.tsx`, `src/App.tsx`, `convex/pipeline.ts`), so AssemblyAI is off the partner stack above. The written roast stays and older runs still open. The run now has four steps: sandbox, roast, report, fix.
