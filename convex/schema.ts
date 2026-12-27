@@ -65,6 +65,7 @@ export default defineSchema({
     check: v.optional(check),
     /** Why earlier fixes in this run were turned down. */
     refused: v.optional(v.array(v.string())),
+    /** Only on runs from before Dec 27, when the roast was also read out loud. Nothing reads or writes it now. */
     audioId: v.optional(v.id("_storage")),
     trailNumber: v.optional(v.number()),
     trailUrl: v.optional(v.string()),

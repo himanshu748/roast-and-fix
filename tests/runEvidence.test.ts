@@ -4,20 +4,19 @@ import { entireReview, evidenceStages, proofStory, runReceipt, featuredRun } fro
 
 const base = { repoUrl: "https://github.com/example/example", status: "done", log: [] as {at: number; msg: string}[] };
 const stages = (r: Parameters<typeof evidenceStages>[0]) => Object.fromEntries(evidenceStages(r).map(s => [s.name, s.state]));
-test("a done roast does not imply the parallel report and voice completed", () => {
-  assert.deepEqual(stages({ ...base, roastText: "A review" }), { Sandbox: "done", Roast: "done", Report: "todo", Voice: "todo", Fix: "skipped" });
+test("a done roast does not imply the parallel report completed", () => {
+  assert.deepEqual(stages({ ...base, roastText: "A review" }), { Sandbox: "done", Roast: "done", Report: "todo", Fix: "skipped" });
 });
 test("pending report while main action has finished remains in-progress", () => {
   assert.equal(stages({ ...base, report: "partial", reportDone: false }).Report, "now");
 });
-test("empty completed report and explicit failed voice never show as passed", () => {
-  const run = { ...base, reportDone: true, report: "", log: [{ at: 1, msg: "Voice failed, the text roast still stands" }] };
+test("an empty completed report never shows as passed", () => {
+  const run = { ...base, reportDone: true, report: "" };
   assert.equal(stages(run).Report, "bad");
-  assert.equal(stages(run).Voice, "bad");
 });
 test("actual artifacts produce evidence even with the earlier log truncated", () => {
-  const run = { ...base, roastText: "A review", report: "report", reportDone: true, audioUrl: "https://example.com/audio" };
-  assert.deepEqual(stages(run), { Sandbox: "done", Roast: "done", Report: "done", Voice: "done", Fix: "skipped" });
+  const run = { ...base, roastText: "A review", report: "report", reportDone: true };
+  assert.deepEqual(stages(run), { Sandbox: "done", Roast: "done", Report: "done", Fix: "skipped" });
 });
 test("a diff in a terminal run without Entire change is not shown as submitted", () => {
   const review = entireReview({ ...base, fixDiff: "a diff" });

@@ -113,3 +113,4 @@ Built for Convex Build Break: started in Week 1 (Dec 14 to Dec 20, 2026), improv
 - On a phone, words in the report's number boxes ("JS / Markdown") were cut off. They wrap in a smaller size now, and four boxes sit two by two.
 - Sign out checked in a browser with a made-up session: one sign out call, back on the home page, signed out.
 - The run page has a Save voice button, so the spoken roast can be kept as a sound file. Checked in a browser at phone and laptop size.
+- Took the spoken roast out: the player, the Save voice button, the Voice step and the AssemblyAI call. It was a gimmick next to the fix and its proof. The written roast stays, new runs make no audio and older runs open without it.

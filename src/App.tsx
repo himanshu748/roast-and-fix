@@ -13,7 +13,6 @@ import { CountUp, Embers, Marquee, Reveal, reducedMotion } from "./motion";
 import { featuredRun, proofStory } from "./runEvidence";
 import { diffRows, excerpt } from "./diff";
 import { Burn } from "./Burn";
-import { SpokenLine } from "./Voice";
 import { StepArt } from "./StepArt";
 import { press, swapPage } from "./morph";
 import { normalizeRepo } from "../server/repo";
@@ -26,15 +25,13 @@ const STEPS = [
   ["Sandbox", "A fresh Daytona sandbox clones your repo and runs its own install, tests and lint. Nothing runs on our servers."],
   ["Roast", "A Gemini agent reads the code with real tools, then writes a roast about this repo, not a template."],
   ["Report", "The agent designs your report in OpenUI Lang. It streams in as live UI, a different screen for every repo."],
-  ["Voice", "AssemblyAI TTS-1.1 reads the roast out loud, in English or Hindi."],
   ["Fix", "The repo's own tests run before and after the fix, and a fix that breaks them never ships. The rest goes to Entire, where review agents score it."],
 ] as const;
 
 const STACK = [
-  ["Convex", "Realtime database, scheduler, file storage and every live update on this page."],
+  ["Convex", "Realtime database, scheduler and every live update on this page."],
   ["Daytona", "A throwaway v2 sandbox per roast. Untrusted code never touches the app."],
   ["Entire", "Native repo, Changes, free Code and Slop review agents, auto-merge."],
-  ["AssemblyAI", "TTS-1.1 voices: Montgomery in English, Shubham in Hindi."],
   ["Sentry", "Agent tracing: every model call, tool call and token, plus errors."],
   ["WorkOS", "AuthKit sign-in, verified by Convex as a JWT."],
   ["OpenUI", "The report is generated UI: the agent answers with a screen, not a wall of text."],
@@ -200,7 +197,7 @@ function Landing({ list, onOpen: go }: { list: Row[] | undefined; onOpen: (id: I
         <Feed list={list} onOpen={onOpen} />
       </Section>
 
-      <Section id="how" eyebrow="03 · How it works" title={<>Five steps. <em>One real fix.</em></>}>
+      <Section id="how" eyebrow="03 · How it works" title={<>Four steps. <em>One real fix.</em></>}>
         <ol className="chapters">
           {STEPS.map(([t, d], i) => (
             <Reveal as="li" key={t} delay={i * 60}>
@@ -215,7 +212,7 @@ function Landing({ list, onOpen: go }: { list: Row[] | undefined; onOpen: (id: I
         </ol>
       </Section>
 
-      <Section id="stack" eyebrow="04 · The stack" title={<>Seven tools, <em>each doing real work.</em></>}>
+      <Section id="stack" eyebrow="04 · The stack" title={<>Six tools, <em>each doing real work.</em></>}>
         <ul className="stack">
           {STACK.map(([k, v], i) => (
             <Reveal as="li" key={k} delay={i * 40}>
@@ -242,7 +239,9 @@ function Landing({ list, onOpen: go }: { list: Row[] | undefined; onOpen: (id: I
 
 const tone = (s?: number) => (typeof s !== "number" ? "idle" : s >= 75 ? "good" : s >= 45 ? "warn" : "fire");
 
-/** A finished run, on the first screen: hear the roast, watch the fix cross the code, open the rest. */
+const firstSentence = (s: string) => s.replace(/`/g, "").match(/^.*?[.!?](?=\s|$)/s)?.[0] ?? s;
+
+/** A finished run, on the first screen: read the roast, watch the fix cross the code, open the rest. */
 function RealRun({ row, onOpen }: { row: Row; onOpen: Open }) {
   const r = useLiveQuery(api.roasts.get, { id: row._id });
   const rows = useMemo(() => (r?.fixDiff ? excerpt(diffRows(r.fixDiff), 9) : []), [r?.fixDiff]);
@@ -264,7 +263,7 @@ function RealRun({ row, onOpen }: { row: Row; onOpen: Open }) {
           <h2 data-part="repo">{repoName(row.repoUrl)}</h2>
         </div>
       </header>
-      {r.roastText && <SpokenLine src={r.lang === "hi" ? null : r.audioUrl} text={r.roastText} />}
+      {r.roastText && <p className="real-quote">{firstSentence(r.roastText)}</p>}
       {rows.length > 0 && <Burn rows={rows} loop />}
       <footer>
         <p className={story?.good ? "ok" : ""}>{result}</p>
@@ -348,7 +347,7 @@ function Hero({ list, onOpen, children }: { list: Row[] | undefined; onOpen: Ope
         </div>
         <div className="hero-foot">
           <p className="lede">
-            Paste a public GitHub repo. An agent runs it in a sandbox, roasts it out loud and ships one real fix that
+            Paste a public GitHub repo. An agent runs it in a sandbox, roasts it and ships one real fix that
             review agents check before it merges.
           </p>
           <div className="hero-form">

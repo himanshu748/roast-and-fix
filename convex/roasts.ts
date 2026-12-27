@@ -10,7 +10,7 @@ import { check, gate, issue, tests } from "./schema";
 import { normalizeRepo } from "../server/repo";
 
 const MAX_ACTIVE_PER_USER = 2;
-// The free tiers behind a roast (Gemini, Daytona, AssemblyAI) are shared by everyone,
+// The free tiers behind a roast (Gemini, Daytona) are shared by everyone,
 // so each person gets a daily budget and the whole app has a ceiling on concurrent runs.
 const MAX_PER_USER_PER_DAY = 8;
 const MAX_ACTIVE_GLOBAL = 6;
@@ -104,8 +104,8 @@ export const get = query({
   handler: async (ctx, { id }) => {
     const r = await ctx.db.get("roasts", id);
     if (!r) return null;
-    const audioUrl = r.audioId ? await ctx.storage.getUrl(r.audioId) : null;
-    return { ...r, audioUrl };
+    const { audioId: _old, ...run } = r;
+    return run;
   },
 });
 
@@ -167,13 +167,6 @@ export const saveReport = internalMutation({
   args: { id: v.id("roasts"), report: v.string(), reportDone: v.boolean() },
   handler: async (ctx, { id, report, reportDone }) => {
     await ctx.db.patch("roasts", id, { report: report.slice(0, 20000), reportDone });
-  },
-});
-
-export const saveAudio = internalMutation({
-  args: { id: v.id("roasts"), audioId: v.id("_storage") },
-  handler: async (ctx, { id, audioId }) => {
-    await ctx.db.patch("roasts", id, { audioId });
   },
 });
 

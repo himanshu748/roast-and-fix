@@ -1,4 +1,4 @@
-// Describe observed run artifacts, not guessed successes. The report/voice
+// Describe observed run artifacts, not guessed successes. The report
 // action can finish after the main pipeline moves to "done".
 type Gate = { key: string; type: string; status: string; outcome?: string; findings?: number };
 type TestRun = { exit: number; ms: number; passed?: number; failed?: number };
@@ -9,7 +9,6 @@ type Run = {
   roastText?: string;
   report?: string;
   reportDone?: boolean;
-  audioUrl?: string | null;
   score?: number;
   model?: string;
   tokens?: { input: number; output: number };
@@ -55,8 +54,6 @@ export function evidenceStages(r: Run): Stage[] {
   const checking = saw("Running the repo's own checks");
   const reading = saw("The agent is reading your code") || recorded(r.roastText);
   const reportStarted = saw("Designing your report") || recorded(r.report);
-  const voiceStarted = saw("Recording the roast") || saw("Recording the roast in Hindi");
-  const voiceFailed = saw("Voice failed, the text roast still stands");
   const sandbox = reading
     ? stage("Sandbox", "done", "Sandbox checks attempted; individual check success is not implied.")
     : checking || saw("Cloning the repo") || saw("Spinning up a Daytona sandbox")
@@ -74,15 +71,8 @@ export function evidenceStages(r: Run): Stage[] {
     : reportStarted
       ? stage("Report", r.status === "failed" ? "unknown" : "now", "Report started; completion not recorded.")
       : stage("Report", "todo", "No report generation recorded yet.");
-  const voice = recorded(r.audioUrl)
-    ? stage("Voice", "done", "Audio available.")
-    : voiceFailed
-      ? stage("Voice", "bad", "Voice generation failed; text remains available.")
-      : voiceStarted
-        ? stage("Voice", r.status === "failed" ? "unknown" : "now", "Voice generation started; audio unavailable.")
-        : stage("Voice", "todo", "No audio recorded yet.");
   const review = entireReview(r);
-  return [sandbox, roast, report, voice, stage("Fix", review.state, review.note)];
+  return [sandbox, roast, report, stage("Fix", review.state, review.note)];
 }
 
 const runLabel = (t: TestRun) => {
@@ -142,7 +132,6 @@ export function runReceipt(r: Run) {
     artifacts: {
       textAvailable: recorded(r.roastText),
       generatedReportComplete: r.reportDone === true && recorded(r.report),
-      audioAvailable: recorded(r.audioUrl),
       diffAvailable: recorded(r.fixDiff),
     },
     tests: r.tests

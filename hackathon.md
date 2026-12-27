@@ -2,25 +2,24 @@
 
 - **Project:** Roast and Fix
 - **Event:** Build Break
-- **What it does:** Paste a public GitHub repo and an agent runs it in a sandbox, roasts it out loud and ships one small fix to Entire, where review agents score it before it auto-merges.
+- **What it does:** Paste a public GitHub repo and an agent runs it in a sandbox, roasts it and ships one small fix to Entire, where review agents score it before it auto-merges.
 - **Live app:** https://roast-and-fix-tau.vercel.app
 - **Repo:** https://github.com/himanshu748/roast-and-fix
 - **Frontend:** Vercel
 - **Convex deployment:** https://expert-lark-543.convex.cloud
 - **Components:** none
-- **Partner stack:** convex, workos, daytona, assemblyai, entire, sentry
-- **Convex features:** schema, indexes, queries, mutations, actions, Node actions, scheduler, crons, file storage, custom JWT auth
+- **Partner stack:** convex, workos, daytona, entire, sentry
+- **Convex features:** schema, indexes, queries, mutations, actions, Node actions, scheduler, crons, custom JWT auth
 - **Auth:** WorkOS
-- **AI models:** gemini-flash-lite-latest, gemini-flash-latest (fallback), assemblyai-tts-1-1
+- **AI models:** gemini-flash-lite-latest, gemini-flash-latest (fallback)
 - **Started:** 2026-12-16T09:07:31Z
-- **Last updated:** 2026-12-26T15:48:20Z
+- **Last updated:** 2026-12-27T01:45:00Z
 
 ## Partner evidence
 
-- **Convex:** realtime roasts table, pipeline action, scheduled Entire poller, stale-run cron, audio in file storage (`convex/schema.ts`, `convex/roasts.ts`, `convex/pipeline.ts`, `convex/crons.ts`)
+- **Convex:** realtime roasts table, pipeline action, scheduled Entire poller, stale-run cron (`convex/schema.ts`, `convex/roasts.ts`, `convex/pipeline.ts`, `convex/crons.ts`)
 - **WorkOS:** AuthKit sign-in, verified by Convex as a JWT (`convex/auth.config.ts`, `src/main.tsx`, `package.json`)
 - **Daytona:** one throwaway sandbox per roast that clones the repo, runs its tests before and after the fix and refuses a fix that breaks them (`server/sandbox.ts`, `server/proof.ts`, `package.json`)
-- **AssemblyAI:** TTS-1.1 reads the roast aloud in English or Hindi (`server/tts.ts`)
 - **Entire:** pushes the repo and the fix to a native repo, opens a Change, reads the review gates (`server/entire.ts`, `convex/pipeline.ts`)
 - **Sentry:** agent tracing with gen_ai spans plus error capture, server and client (`server/sentry.ts`, `src/main.tsx`, `package.json`)
 

@@ -14,7 +14,9 @@ import { ProofPanel } from "./ProofPanel";
 import { evidenceStages, entireReview, proofStory, runReceipt } from "./runEvidence";
 import { RunReceiptPanel } from "./RunReceiptPanel";
 import { Diff, Flame, ScoreRing, StatusPill, repoName, timeAgo } from "./ui";
-import { SpokenRoast } from "./Voice";
+
+/** Runs from before Dec 27 also read the roast out loud. That step is gone, so its log lines are too. */
+const OLD_VOICE = /^(Recording the roast|Voice failed)/;
 
 export default function RoastView({ id, preview, onBack }: { id: Id<"roasts">; preview?: Preview; onBack: () => void }) {
   const full = useLiveQuery(api.roasts.get, { id });
@@ -83,7 +85,11 @@ function Run({ r }: { r: NonNullable<FunctionReturnType<typeof api.roasts.get>> 
       </ol>
       {r.error && <p className="err box">{r.error}</p>}
       {live && <Cooking log={r.log} />}
-      {r.roastText && <SpokenRoast src={r.audioUrl} text={hindi ? r.roastHindi! : r.roastText} hindi={hindi} />}
+      {r.roastText && (
+        <section className="roast-quote" aria-label="The roast">
+          <blockquote lang={hindi ? "hi" : undefined}>{(hindi ? r.roastHindi! : r.roastText).replace(/`/g, "")}</blockquote>
+        </section>
+      )}
       {hindi && (
         <details className="fold">
           <summary>Read it in English</summary>
@@ -156,7 +162,7 @@ function Run({ r }: { r: NonNullable<FunctionReturnType<typeof api.roasts.get>> 
           <details className="panel log">
             <summary>Pipeline log</summary>
             <ul>
-              {r.log.map((l, n) => (
+              {r.log.filter((l) => !OLD_VOICE.test(l.msg)).map((l, n) => (
                 <li key={n}><time>{new Date(l.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>{l.msg}</li>
               ))}
             </ul>

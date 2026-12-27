@@ -9,7 +9,6 @@ import { RoastSandbox, WORKDIR } from "../server/sandbox";
 import { roastRepo, scrubPeople, writeCheck } from "../server/agent";
 import { tidyExplanation } from "../server/explain";
 import { PREPARE, baseline, canProve, redToGreen, testKind, tryFix, type Tried } from "../server/proof";
-import { speak } from "../server/tts";
 import { streamReport } from "../server/report";
 import {
   createChange,
@@ -137,8 +136,8 @@ export const run = internalAction({
             model,
           });
 
-          // The report and the voice get their own action, so a slow model can't push the
-          // whole roast past Convex's 10 minute action limit. They run while the fix ships.
+          // The report gets its own action, so a slow model can't push the
+          // whole roast past Convex's 10 minute action limit. It runs while the fix ships.
           await ctx.scheduler.runAfter(0, internal.pipeline.finish, {
             roastId,
             lang,
@@ -221,7 +220,7 @@ export const finish = internalAction({
     const roast = await ctx.runQuery(internal.roasts.getInternal, { id: roastId });
     if (!roast) return;
     const say = (step: string) => ctx.runMutation(internal.roasts.progress, { id: roastId, step });
-    await Sentry.startSpan({ op: "function", name: "roast report and voice", forceTransaction: true }, async () => {
+    await Sentry.startSpan({ op: "function", name: "roast report", forceTransaction: true }, async () => {
       try {
         await say("Designing your report");
         await streamReport({ repoUrl: roast.repoUrl, lang, roast: result, checks }, (text) =>
@@ -231,16 +230,6 @@ export const finish = internalAction({
         Sentry.captureException(e);
         await ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: "", reportDone: true });
         await say("Report design failed, the plain roast still stands");
-      }
-      try {
-        await say(lang === "hi" ? "Recording the roast in Hindi" : "Recording the roast");
-        const spoken = lang === "hi" && result.roast_hindi ? result.roast_hindi : result.roast_english;
-        const wav = await speak(String(spoken).slice(0, 1200), lang);
-        const audioId = await ctx.storage.store(new Blob([wav], { type: "audio/wav" }));
-        await ctx.runMutation(internal.roasts.saveAudio, { id: roastId, audioId });
-      } catch (e) {
-        Sentry.captureException(e);
-        await say("Voice failed, the text roast still stands");
       }
     });
     await Sentry.flush(5000);
