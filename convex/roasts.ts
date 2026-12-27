@@ -6,7 +6,7 @@ import {
   query,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { check, gate, issue, tests } from "./schema";
+import { check, gate, issue, tests, timing } from "./schema";
 import { normalizeRepo } from "../server/repo";
 
 const MAX_ACTIVE_PER_USER = 2;
@@ -157,16 +157,18 @@ export const saveRoast = internalMutation({
     refused: v.optional(v.array(v.string())),
     tokens: v.object({ input: v.number(), output: v.number() }),
     model: v.string(),
+    trace: v.optional(v.string()),
   },
-  handler: async (ctx, { id, ...rest }) => {
-    await ctx.db.patch("roasts", id, rest);
+  handler: async (ctx, { id, trace, ...rest }) => {
+    await ctx.db.patch("roasts", id, { ...rest, traces: { roast: trace } });
   },
 });
 
 export const saveReport = internalMutation({
-  args: { id: v.id("roasts"), report: v.string(), reportDone: v.boolean() },
-  handler: async (ctx, { id, report, reportDone }) => {
-    await ctx.db.patch("roasts", id, { report: report.slice(0, 20000), reportDone });
+  args: { id: v.id("roasts"), report: v.string(), reportDone: v.boolean(), timing: v.optional(timing), trace: v.optional(v.string()) },
+  handler: async (ctx, { id, report, reportDone, timing, trace }) => {
+    const traces = trace ? { ...(await ctx.db.get("roasts", id))?.traces, report: trace } : undefined;
+    await ctx.db.patch("roasts", id, { report: report.slice(0, 20000), reportDone, ...(timing ? { timing } : {}), ...(traces ? { traces } : {}) });
   },
 });
 

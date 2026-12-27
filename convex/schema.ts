@@ -34,7 +34,28 @@ export const tests = v.object({
 /** A script the agent wrote that failed on the old code and passed on the fixed code. */
 export const check = v.object({ runtime: v.union(v.literal("node"), v.literal("python")), code: v.string() });
 
+/** One side of one round of the live experiment (server/probe.ts). */
+export const probeFields = {
+  suite: v.union(v.literal("report"), v.literal("agent")),
+  arm: v.union(v.literal("before"), v.literal("now")),
+  round: v.number(),
+  model: v.string(),
+  ms: v.number(),
+  firstWordMs: v.optional(v.number()),
+  asked: v.optional(v.number()),
+  turns: v.optional(v.number()),
+  repeats: v.optional(v.number()),
+  input: v.number(),
+  output: v.number(),
+  traceId: v.optional(v.string()),
+  error: v.optional(v.string()),
+};
+
+/** How long the visitor waited for the report's first words, and which Sentry trace says so. */
+export const timing = v.object({ firstWordMs: v.number(), reportMs: v.number(), asked: v.number(), model: v.string() });
+
 export default defineSchema({
+  probes: defineTable(probeFields).index("by_suite", ["suite"]),
   roasts: defineTable({
     userId: v.string(),
     userName: v.string(),
@@ -73,6 +94,9 @@ export default defineSchema({
     gates: v.optional(v.array(gate)),
     tokens: v.optional(v.object({ input: v.number(), output: v.number() })),
     model: v.optional(v.string()),
+    timing: v.optional(timing),
+    /** Sentry traces of the two actions behind a run. */
+    traces: v.optional(v.object({ roast: v.optional(v.string()), report: v.optional(v.string()) })),
     error: v.optional(v.string()),
   })
     .index("by_user", ["userId"])

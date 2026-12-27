@@ -28,7 +28,8 @@ score: 0-100 for code health. verdict: a 3-6 word headline.`;
 
 const HINDI = `\nAlso fill roast_hindi: the same roast in natural spoken Hindi written in Devanagari, under 600 characters.`;
 
-const TOOLS = [
+type Tool = { name: string; description: string; parameters: { type: string; properties: Record<string, unknown>; required?: string[] } };
+const TOOLS: Tool[] = [
   {
     name: "list_files",
     description: "List files in the repo (git ls-files), optionally under a folder.",
@@ -102,17 +103,38 @@ function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
  * read_file on README.md anyway, and each of those calls re-sent the whole growing
  * conversation, so one run went 3K -> 3.1K -> 8.1K input tokens for nothing new.
  */
-export function alreadyGiven(context: string) {
+export function alreadyGiven(context: string, cut = false) {
   const files = new Set<string>();
   let fullList = false;
-  for (const part of context.split(/^== /m).slice(1)) {
+  let list: string[] = [];
+  // If the message itself was cut, its last part isn't whole.
+  for (const part of context.split(/^== /m).slice(1, cut ? -1 : undefined)) {
     const nl = part.indexOf("\n");
     const head = (nl < 0 ? part : part.slice(0, nl)).trim();
     const body = nl < 0 ? "" : part.slice(nl + 1);
-    if (head === "files") fullList = body.trim().split("\n").length < 200;
-    else if (!body.includes("[cut by the tool")) files.add(head.replace(/^\.\//, ""));
+    if (head === "files") {
+      list = body.trim().split("\n").filter(Boolean);
+      fullList = list.length < 200;
+    } else if (!body.includes("[cut by the tool")) files.add(head.replace(/^\.\//, ""));
   }
-  return { files, fullList };
+  return { files, fullList, list };
+}
+
+const UNREADABLE = /\.(png|jpe?g|gif|webp|ico|svg|woff2?|ttf|eot|mp[34]|wav|pdf|zip|gz|lock|map|min\.js)$|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/i;
+
+/**
+ * The tools worth offering on this turn. Answering a repeat read with a short note made it cheap to
+ * serve, but the model had still spent a whole turn asking. So what it already has isn't on offer:
+ * no list_files once it holds the full list, and read_file only takes paths it hasn't seen.
+ */
+export function toolsFor(given: ReturnType<typeof alreadyGiven>) {
+  if (!given.fullList) return TOOLS;
+  const unread = given.list.filter((f) => !given.files.has(f) && !UNREADABLE.test(f));
+  return TOOLS.flatMap((t) => {
+    if (t.name === "list_files" || (t.name === "read_file" && !unread.length)) return [];
+    if (t.name !== "read_file" || unread.length > 60) return [t];
+    return [{ ...t, description: `${t.description} Only files you haven't been shown are listed.`, parameters: { ...t.parameters, properties: { path: { type: "STRING", enum: unread } } } }];
+  });
 }
 
 async function runTool(box: RoastSandbox, name: string, args: any): Promise<string> {
@@ -155,19 +177,22 @@ export async function roastRepo(
   lang: "en" | "hi" = "en",
   onStep: (msg: string) => Promise<unknown> = async () => {},
   tryFix: (fix: Fix) => Promise<Verdict> = async () => null,
+  { only, offerAll = false, arm }: { only?: string[]; offerAll?: boolean; arm?: string } = {},
 ) {
   const system = lang === "hi" ? SYSTEM + HINDI : SYSTEM;
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
   let model = process.env.GEMINI_MODEL ?? "auto";
   const usage = { input: 0, output: 0 };
-  const given = alreadyGiven(context);
+  const shown = context.slice(0, 24_000);
+  const given = alreadyGiven(shown, shown.length < context.length);
+  const seen = { turns: 0, repeats: 0, reads: 0 };
   const contents: Content[] = [
     {
       role: "user",
       parts: [
         {
-          text: `Repo: ${repoUrl}\n\nWhat I read from the repo:\n${context.slice(0, 24000)}\n\nOutput of the checks I ran in the sandbox:\n${checks.slice(-4000)}`,
+          text: `Repo: ${repoUrl}\n\nWhat I read from the repo:\n${shown}\n\nOutput of the checks I ran in the sandbox:\n${checks.slice(-4000)}`,
         },
       ],
     },
@@ -192,19 +217,27 @@ export async function roastRepo(
       const MAX_TURNS = 4;
       // A roast whose fix was refused. It is served without a fix if the second try doesn't work out.
       let held: RoastResult | undefined;
+      let wasted = false;
       const finish = (result: RoastResult) => {
         agentSpan.setAttributes({
           "gen_ai.usage.input_tokens": usage.input,
           "gen_ai.usage.output_tokens": usage.output,
+          "roast.agent.turns": seen.turns,
+          "roast.agent.reads": seen.reads,
+          "roast.agent.repeat_reads": seen.repeats,
+          ...(arm ? { "roast.bench.arm": arm } : {}),
           "gen_ai.output.messages": JSON.stringify([
             { role: "assistant", parts: [{ type: "text", content: String(result?.verdict ?? "") }] },
           ]),
         });
-        return { result, usage, model };
+        return { result, usage, model, ...seen, traceId: agentSpan.spanContext().traceId };
       };
       try {
         for (let turn = 0; turn < MAX_TURNS; turn++) {
-          const lastTurn = turn === MAX_TURNS - 1 || Date.now() - started > 4 * 60_000;
+          // A turn that only asked for things it had is the last one it gets to spend that way.
+          const lastTurn = turn === MAX_TURNS - 1 || Date.now() - started > 4 * 60_000 || (wasted && !offerAll);
+          const tools = offerAll ? TOOLS : toolsFor(given);
+          seen.turns++;
           if (turn > 0) await onStep(lastTurn ? "The agent is writing the roast" : "The agent is thinking about what it found");
           const data = await Sentry.startSpan(
             {
@@ -216,21 +249,21 @@ export async function roastRepo(
                 "gen_ai.provider.name": "gcp.gemini",
                 "gen_ai.agent.name": AGENT,
                 "gen_ai.system_instructions": system,
-                "gen_ai.tool.definitions": JSON.stringify(TOOLS.map((t) => ({ name: t.name, description: t.description }))),
+                "gen_ai.tool.definitions": JSON.stringify(tools.map((t) => ({ name: t.name, description: t.description }))),
               },
             },
             async (span) => {
               const call = await gemini(key, "generateContent", {
                 systemInstruction: { parts: [{ text: system }] },
                 contents,
-                tools: [{ functionDeclarations: TOOLS }],
+                tools: [{ functionDeclarations: tools }],
                 toolConfig: {
                   functionCallingConfig: lastTurn
                     ? { mode: "ANY", allowedFunctionNames: ["submit_roast"] }
                     : { mode: "AUTO" },
                 },
                 generationConfig: { temperature: 0.8 },
-              }, onStep);
+              }, { note: onStep, only });
               const res = call.res;
               model = call.model;
               span.setAttribute("gen_ai.request.model", model);
@@ -271,6 +304,7 @@ export async function roastRepo(
             continue;
           }
           const responses: Part[] = [];
+          const repeatsBefore = seen.repeats;
           for (const { functionCall } of calls) {
             const { name, args } = functionCall!;
             if (name === "submit_roast") {
@@ -326,6 +360,7 @@ export async function roastRepo(
                   (name === "read_file" && given.files.has(path)) || (name === "list_files" && !dir && given.fullList);
                 span.setAttribute("roast.tool.already_in_context", dupe);
                 if (dupe) {
+                  seen.repeats++;
                   const out =
                     name === "list_files"
                       ? "The full file list is already in the first message. Use it."
@@ -338,12 +373,18 @@ export async function roastRepo(
                   (e: Error) => `Tool failed: ${e.message}`,
                 );
                 span.setAttribute("gen_ai.tool.call.result", out.slice(0, 1000));
+                if (name === "read_file") {
+                  seen.reads++;
+                  // Read whole, so it doesn't need reading again.
+                  if (!offerAll && !/^(Tool failed|Could not read|Refused)/.test(out) && !out.endsWith("…(cut)")) given.files.add(path);
+                }
                 return out;
               },
             );
             responses.push({ functionResponse: { name, response: { output } } });
           }
           contents.push({ role: "user", parts: responses });
+          wasted = seen.repeats - repeatsBefore === calls.length;
         }
       } catch (e) {
         // The roast is written; a model that gives up on the second try shouldn't lose it.

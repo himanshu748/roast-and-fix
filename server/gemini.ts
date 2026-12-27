@@ -39,6 +39,22 @@ function withThinking(model: string, body: any, on: boolean) {
   return { ...body, generationConfig: { ...(body.generationConfig ?? {}), thinkingConfig } };
 }
 
+export type GeminiOptions = {
+  /** Hears about a model that is busy or slow, in words a visitor can read. */
+  note?: (msg: string) => unknown;
+  /** Models already being asked. Each one asked here is added, so two calls side by side never ask the same model. */
+  tried?: Set<string>;
+  /** Cancels the request and its body. */
+  signal?: AbortSignal;
+  /** Ask only these, in this order, and leave the remembered fast model alone. For controlled experiments. */
+  only?: string[];
+};
+
+/** Remembers the model that answered, so the next call asks it first. */
+export function prefer(model: string) {
+  sticky = model;
+}
+
 /**
  * POSTs to Gemini, falling back to the next model on a 429, a 5xx or a timeout.
  * Free-tier quotas are per model, so one exhausted, slow or zero-quota model
@@ -48,19 +64,15 @@ export async function gemini(
   key: string,
   method: "generateContent" | "streamGenerateContent",
   body: any,
-  note: (msg: string) => unknown = () => {},
-  avoid: string[] = [],
-  /** Give up on a model whose response headers haven't arrived in this many ms (the body keeps the usual limit). */
-  headersMs?: number,
+  { note = () => {}, tried, signal, only }: GeminiOptions = {},
 ) {
-  const list = await models(key);
-  const live = list.filter((m) => !dead.has(m) && !avoid.includes(m));
-  const order = sticky && live.includes(sticky) ? [sticky, ...live.filter((m) => m !== sticky)] : live;
+  const live = (only ?? (await models(key))).filter((m) => !dead.has(m) && !tried?.has(m));
+  const order = !only && sticky && live.includes(sticky) ? [sticky, ...live.filter((m) => m !== sticky)] : live;
   let last = "";
 
   // Free-tier latency swings from 2 seconds to over a minute per model. With no model known to be
   // fast yet, ask the top two at once and keep whichever answers first; the loser is cancelled.
-  if (!sticky && method === "generateContent" && order.length >= 2) {
+  if (!only && !sticky && method === "generateContent" && order.length >= 2) {
     const pair = order.slice(0, 2);
     const ctrls = pair.map(() => new AbortController());
     const tries = pair.map(async (model, i) => {
@@ -90,31 +102,28 @@ export async function gemini(
   }
 
   for (const model of order) {
+    if (tried?.has(model)) continue; // another call took it while this one was waiting
+    tried?.add(model);
     let thinking = true;
     for (let attempt = 0; attempt < 3; attempt++) {
       const qs = method === "streamGenerateContent" ? "alt=sse&" : "";
       let res: Response;
-      // Sentry showed a stream whose headers took the full 150s: fetch() itself was the wait,
-      // so a timer that starts after fetch resolves never fires. Time the headers here.
-      const early = new AbortController();
-      const headerTimer = headersMs ? setTimeout(() => early.abort(new Error(`no response in ${headersMs / 1000}s`)), headersMs) : undefined;
       try {
         res = await fetch(`${API}/models/${model}:${method}?${qs}key=${key}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(withThinking(model, body, thinking)),
           // A stuck request would otherwise hold the whole roast until Convex's 10 minute action limit.
-          signal: AbortSignal.any([early.signal, AbortSignal.timeout(method === "streamGenerateContent" ? 150_000 : 90_000)]),
+          signal: AbortSignal.any([AbortSignal.timeout(method === "streamGenerateContent" ? 150_000 : 90_000), ...(signal ? [signal] : [])]),
         });
       } catch (e) {
-        clearTimeout(headerTimer);
+        if (signal?.aborted) throw e; // the caller has its answer from another model
         last = `${model}: ${(e as Error).message}`;
         if (sticky === model) sticky = undefined;
         console.warn("gemini", last);
         await note(`${model} is slow right now, switching models`);
         break; // timeout or network error: try the next model
       }
-      clearTimeout(headerTimer);
       if (res.status === 400 && thinking) {
         const text = await res.text();
         if (/thinking/i.test(text)) {
@@ -131,7 +140,8 @@ export async function gemini(
         break;
       }
       if (res.status !== 429 && res.status < 500) {
-        if (res.ok) sticky = model;
+        // Headers aren't an answer: a stream earns this when it says its first word (see firstToSpeak).
+        if (res.ok && !only && method === "generateContent") sticky = model;
         return { res, model };
       }
       last = await res.text();

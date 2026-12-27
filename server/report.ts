@@ -1,24 +1,47 @@
 import { Sentry } from "./sentry";
-import { gemini } from "./gemini";
+import { gemini, prefer } from "./gemini";
 import { OPENUI_REPORT_PROMPT } from "./openuiPrompt";
+import { firstToSpeak, type Marks, type Talk, type Usage } from "./stream";
 
+/** How long a model may say nothing before a second one is asked as well. A healthy one speaks in 1 to 3 seconds. */
+export const HEDGE_MS = 6_000;
+
+export type ReportInput = { repoUrl: string; lang: "en" | "hi"; roast: unknown; checks: string };
+export type Report = {
+  text: string;
+  usage: Usage;
+  model: string;
+  /** From the moment the report was asked for, including any wait on a model that never spoke. */
+  firstWordMs: number;
+  totalMs: number;
+  marks: Marks;
+  asked: number;
+  traceId?: string;
+};
 
 /**
  * Second agent step: turn the finished roast into an OpenUI Lang report and
  * stream it. onChunk gets the full text so far; the caller throttles saves so
  * the browser renders the report while it is still being written.
+ *
+ * Sentry showed this stream sitting silent for over two minutes on one model. The first fix cut a
+ * model off after 20 seconds, which still left the visitor looking at nothing for 20 seconds.
  */
-const FIRST_CHUNK_MS = 20_000;
-
 export async function streamReport(
-  input: { repoUrl: string; lang: "en" | "hi"; roast: unknown; checks: string },
+  input: ReportInput,
   onChunk: (textSoFar: string) => Promise<unknown>,
-): Promise<{ text: string; usage: { input: number; output: number } }> {
+  { hedgeMs = HEDGE_MS, only, arm }: { hedgeMs?: number; only?: string[]; arm?: string } = {},
+): Promise<Report> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
   const language = input.lang === "hi" ? "Hindi (Devanagari)" : "English";
   const noFix = (input.roast as { fix?: unknown } | null)?.fix ? "" : "\n\nNo fix shipped this time. Leave the Fix block out.";
   const user = `Language: ${language}\nRepo: ${input.repoUrl}\n\nRoast data (JSON):\n${JSON.stringify(input.roast).slice(0, 8000)}\n\nCheck output:\n${input.checks.slice(-3000)}${noFix}`;
+  const body = {
+    systemInstruction: { parts: [{ text: OPENUI_REPORT_PROMPT }] },
+    contents: [{ role: "user", parts: [{ text: user }] }],
+    generationConfig: { temperature: 0.6 },
+  };
 
   return Sentry.startSpan(
     {
@@ -30,87 +53,78 @@ export async function streamReport(
         "gen_ai.agent.name": "Roast and Fix report designer",
         "gen_ai.request.stream": true,
         "gen_ai.input.messages": JSON.stringify([{ role: "user", parts: [{ type: "text", content: user.slice(0, 2000) }] }]),
+        ...(arm ? { "roast.bench.arm": arm } : {}),
       },
     },
     async (span) => {
-      // Sentry showed this stream sitting silent for 2+ minutes on one model and then dumping all
-      // 313 tokens at once (55s on average, 2.14 min at worst). A model that hasn't answered or said
-      // a word in FIRST_CHUNK_MS is dropped for the next one instead of holding the report hostage.
-      // The first version only timed the body; the Dec 21 trace showed the wait was in the headers.
       const started = Date.now();
-      const slow: string[] = [];
-      let model = "";
-      let reader!: ReadableStreamDefaultReader<Uint8Array>;
-      let first: ReadableStreamReadResult<Uint8Array> | undefined;
-      for (let attempt = 0; attempt < 3 && !first; attempt++) {
-        const body = {
-          systemInstruction: { parts: [{ text: OPENUI_REPORT_PROMPT }] },
-          contents: [{ role: "user", parts: [{ text: user }] }],
-          generationConfig: { temperature: 0.6 },
-        };
-        // If skipping the slow ones leaves no model, a slow answer still beats no report.
-        // gemini() drops a model whose headers take longer than FIRST_CHUNK_MS and says so here.
-        const noteSlow = (msg: string) => {
-          const m = msg.match(/^(\S+) is slow/);
-          if (m && !slow.includes(m[1])) slow.push(m[1]);
-        };
-        const call = await gemini(key, "streamGenerateContent", body, noteSlow, slow, FIRST_CHUNK_MS).catch((e) =>
-          slow.length ? gemini(key, "streamGenerateContent", body) : Promise.reject(e),
-        );
-        model = call.model;
-        const res = call.res;
-        if (!res.ok || !res.body) throw new Error(`Gemini stream ${res.status}: ${(await res.text()).slice(0, 300)}`);
-        reader = res.body.getReader();
-        const timer = new Promise<"slow">((r) => setTimeout(() => r("slow"), FIRST_CHUNK_MS));
-        const got = await Promise.race([reader.read(), timer]);
-        if (got === "slow" && attempt < 2) {
-          slow.push(model);
-          reader.cancel().catch(() => {});
-          continue;
-        }
-        first = got === "slow" ? await reader.read() : got;
-      }
-      span.setAttributes({
-        "gen_ai.request.model": model,
-        "gen_ai.response.model": model,
-        "gen_ai.response.time_to_first_token": (Date.now() - started) / 1000,
-        "roast.report.skipped_slow_models": slow.join(",") || "none",
-      });
-
-      const decoder = new TextDecoder();
-      let buf = "";
-      let text = "";
-      const usage = { input: 0, output: 0 };
+      const tried = new Set<string>();
+      const usage: Usage = { input: 0, output: 0 };
+      let asked = 0;
+      let firstWordMs = 0;
+      let best = "";
+      let talk: Talk | undefined;
+      let counted: Talk | undefined;
       let lastSave = 0;
-      for (let chunk = first!; ; chunk = await reader.read()) {
-        const { done, value } = chunk;
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        let nl: number;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, nl).trim();
-          buf = buf.slice(nl + 1);
-          if (!line.startsWith("data:")) continue;
-          const json = JSON.parse(line.slice(5));
-          for (const p of json.candidates?.[0]?.content?.parts ?? []) if (p.text && !p.thought) text += p.text;
-          if (json.usageMetadata) {
-            usage.input = json.usageMetadata.promptTokenCount ?? usage.input;
-            usage.output = (json.usageMetadata.candidatesTokenCount ?? 0) + (json.usageMetadata.thoughtsTokenCount ?? 0);
-          }
+      const save = async (raw: string, now = false) => {
+        if (!now && Date.now() - lastSave < 350) return;
+        lastSave = Date.now();
+        await onChunk(clean(raw));
+      };
+      // A report that breaks off halfway is written again by another model, once. If that fails too, the longer one stays.
+      for (let go = 0, whole = false; go < 2 && !whole; go++) {
+        try {
+          const won = await firstToSpeak((signal) => gemini(key, "streamGenerateContent", body, { tried, signal, only }), { hedgeMs });
+          talk = won.talk;
+          asked += won.asked;
+          firstWordMs ||= Date.now() - started;
+          span.setAttributes({
+            "gen_ai.request.model": talk.model,
+            "gen_ai.response.model": talk.model,
+            // The first word a visitor can read. Response headers and the first network chunk are
+            // recorded apart from it, because that chunk can hold metadata and no text.
+            "gen_ai.response.time_to_first_token": firstWordMs / 1000,
+            "roast.report.headers_ms": talk.marks.headers,
+            "roast.report.first_chunk_ms": talk.marks.chunk,
+            "roast.report.first_word_ms": talk.marks.word,
+            "roast.report.hedged": asked > 1,
+          });
+          await talk.rest(save).catch((e) => {
+            won.stop();
+            throw e;
+          });
+          whole = true;
+          if (!only) prefer(talk.model);
+        } catch (e) {
+          if (!talk) throw e; // nobody ever spoke
+          Sentry.captureException(e);
         }
-        if (Date.now() - lastSave > 350) {
-          lastSave = Date.now();
-          await onChunk(clean(text));
+        if (whole || talk.sse.text.length > best.length) best = talk.sse.text;
+        span.setAttributes({ "roast.report.complete": whole, "roast.report.restarts": go });
+        if (talk !== counted) {
+          usage.input += talk.sse.usage.input;
+          usage.output += talk.sse.usage.output;
+          counted = talk;
         }
       }
-      text = clean(text);
-      await onChunk(text);
+      await save(best, true);
       span.setAttributes({
+        "roast.report.models_asked": [...tried].join(","),
         "gen_ai.usage.input_tokens": usage.input,
         "gen_ai.usage.output_tokens": usage.output,
-        "gen_ai.output.messages": JSON.stringify([{ role: "assistant", parts: [{ type: "text", content: text.slice(0, 2000) }] }]),
+        "gen_ai.response.finish_reasons": JSON.stringify([talk!.sse.finish || "unknown"]),
+        "gen_ai.output.messages": JSON.stringify([{ role: "assistant", parts: [{ type: "text", content: best.slice(0, 2000) }] }]),
       });
-      return { text, usage };
+      return {
+        text: clean(best),
+        usage,
+        model: talk!.model,
+        firstWordMs,
+        totalMs: Date.now() - started,
+        marks: talk!.marks,
+        asked,
+        traceId: span.spanContext().traceId,
+      };
     },
   );
 }

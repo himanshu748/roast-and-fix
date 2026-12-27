@@ -1,6 +1,6 @@
 import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { roastRepo, writeCheck, type RoastResult, type Verdict } from "../server/agent.ts";
+import { alreadyGiven, roastRepo, toolsFor, writeCheck, type RoastResult, type Verdict } from "../server/agent.ts";
 
 // The agent loop against a scripted Gemini, so the second try can be checked without spending quota.
 const realFetch = globalThis.fetch;
@@ -64,4 +64,33 @@ test("the check is asked for on its own, and a refusal reason goes with the seco
   assert.match(ask, /OLD/);
   assert.match(ask, /it passes on the old code too/);
   assert.deepEqual(asked[1].toolConfig.functionCallingConfig.allowedFunctionNames, ["submit_check"]);
+});
+
+const CONTEXT = "== files\nREADME.md\nindex.js\nlib/a.js\nlogo.png\npackage-lock.json\n== README.md\nhello\n== index.js\nmodule.exports = 1\n";
+const call = (name: string, args = {}) => ({ name, args });
+
+test("the agent is only offered files it hasn't been shown", () => {
+  const tools = toolsFor(alreadyGiven(CONTEXT));
+  assert.deepEqual(tools.map((t) => t.name), ["read_file", "grep", "submit_roast"]);
+  assert.deepEqual((tools[0].parameters.properties.path as any).enum, ["lib/a.js"]);
+});
+test("with every file already shown there is nothing left to read", () => {
+  assert.deepEqual(toolsFor(alreadyGiven("== files\na.js\n== a.js\n1\n")).map((t) => t.name), ["grep", "submit_roast"]);
+});
+test("a file cut off with the message doesn't count as shown", () => {
+  assert.ok(!alreadyGiven(CONTEXT, true).files.has("index.js"));
+  assert.ok(alreadyGiven(CONTEXT, true).files.has("README.md"));
+});
+test("a turn spent only on things it had is followed by the roast", async () => {
+  replies = [call("read_file", { path: "./index.js" }), submit("a.js")];
+  const got = await roastRepo({} as never, "https://github.com/a/b", "", CONTEXT);
+  assert.equal(got.repeats, 1);
+  assert.equal(got.turns, 2);
+  assert.equal(asked[1].toolConfig.functionCallingConfig.mode, "ANY");
+});
+test("a file is offered once", async () => {
+  replies = [call("read_file", { path: "lib/a.js" }), submit("a.js")];
+  await roastRepo({ read: async () => "module.exports = 2" } as never, "https://github.com/a/b", "", CONTEXT);
+  assert.ok(asked[0].tools[0].functionDeclarations.some((t: any) => t.name === "read_file"));
+  assert.ok(!asked[1].tools[0].functionDeclarations.some((t: any) => t.name === "read_file"));
 });

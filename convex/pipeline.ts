@@ -134,6 +134,7 @@ export const run = internalAction({
             refused: refused.length ? refused : undefined,
             tokens: usage,
             model,
+            trace: raw.traceId,
           });
 
           // The report gets its own action, so a slow model can't push the
@@ -223,9 +224,17 @@ export const finish = internalAction({
     await Sentry.startSpan({ op: "function", name: "roast report", forceTransaction: true }, async () => {
       try {
         await say("Designing your report");
-        await streamReport({ repoUrl: roast.repoUrl, lang, roast: result, checks }, (text) =>
-          ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: text, reportDone: false }),
-        ).then(({ text }) => ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: text, reportDone: true }));
+        const { text, firstWordMs, totalMs, asked, model, traceId } = await streamReport(
+          { repoUrl: roast.repoUrl, lang, roast: result, checks },
+          (text) => ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: text, reportDone: false }),
+        );
+        await ctx.runMutation(internal.roasts.saveReport, {
+          id: roastId,
+          report: text,
+          reportDone: true,
+          timing: { firstWordMs, reportMs: totalMs, asked, model },
+          trace: traceId,
+        });
       } catch (e) {
         Sentry.captureException(e);
         await ctx.runMutation(internal.roasts.saveReport, { id: roastId, report: "", reportDone: true });
