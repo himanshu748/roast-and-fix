@@ -9,6 +9,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import { roastLibrary, REPORT_EXAMPLE } from "./openui/library";
 import { Flame, GitHubIcon, ScoreRing, Section, StatusPill, repoName, timeAgo } from "./ui";
 import RoastView from "./RoastView";
+import NumbersPage from "./NumbersPage";
 import { CountUp, Embers, Marquee, Reveal, reducedMotion } from "./motion";
 import { featuredRun, proofStory } from "./runEvidence";
 import { diffRows, excerpt } from "./diff";
@@ -37,9 +38,12 @@ const STACK = [
   ["OpenUI", "The report is generated UI: the agent answers with a screen, not a wall of text."],
 ] as const;
 
-const readRoute = () => (location.hash.match(/^#\/r\/(\w+)/)?.[1] as Id<"roasts"> | undefined) ?? null;
+const NUMBERS = "numbers";
+type Route = Id<"roasts"> | typeof NUMBERS | null;
+const readRoute = (): Route =>
+  location.hash === "#/numbers" ? NUMBERS : ((location.hash.match(/^#\/r\/(\w+)/)?.[1] as Id<"roasts"> | undefined) ?? null);
 
-function useRoute(): [Id<"roasts"> | null, (id: Id<"roasts"> | null) => void] {
+function useRoute(): [Route, (id: Id<"roasts"> | null) => void] {
   const [id, setId] = useState(readRoute);
   useEffect(() => {
     history.scrollRestoration = "manual";
@@ -118,6 +122,7 @@ export default function App() {
           {LINKS.map(([id, label]) => (
             <a key={id} href={`#${id}`} aria-current={section === id ? "true" : undefined} onClick={(e) => jump(e, id, go)}>{label}</a>
           ))}
+          <a href="#/numbers" aria-current={route === NUMBERS ? "page" : undefined}>Numbers</a>
         </div>
         <div className="navauth">
           {isLoading && !user ? null : isAuthenticated || user ? (
@@ -132,13 +137,16 @@ export default function App() {
       </nav>
 
       <div id="main">
-        {route ? <RoastView key={route} id={route} preview={list?.find((r) => r._id === route)} onBack={() => go(null)} /> : <Landing list={list} onOpen={go} />}
+        {route === NUMBERS ? <NumbersPage /> : route ? <RoastView key={route} id={route} preview={list?.find((r) => r._id === route)} onBack={() => go(null)} /> : <Landing list={list} onOpen={go} />}
       </div>
 
       <footer className="foot">
         <div className="foot-row">
           <p>Built for Convex Build Break, Week 2. Roasts are jokes about code, never about people.</p>
-          <a href="https://github.com/himanshu748/roast-and-fix" target="_blank" rel="noreferrer"><GitHubIcon /> Source on GitHub</a>
+          <nav aria-label="More">
+            <a href="#/numbers">The numbers</a>
+            <a href="https://github.com/himanshu748/roast-and-fix" target="_blank" rel="noreferrer"><GitHubIcon /> Source on GitHub</a>
+          </nav>
         </div>
         <div className="wordmark" aria-hidden="true">Roast<i>&amp;</i>Fix</div>
       </footer>
@@ -148,7 +156,7 @@ export default function App() {
 
 function jump(e: React.MouseEvent, id: string, go: (r: null) => void) {
   e.preventDefault();
-  const away = location.hash.startsWith("#/r/");
+  const away = location.hash.startsWith("#/");
   if (away) go(null);
   setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion() || away ? "auto" : "smooth" }), away ? 60 : 0);
 }
@@ -217,7 +225,7 @@ function Landing({ list, onOpen: go }: { list: Row[] | undefined; onOpen: (id: I
           {STACK.map(([k, v], i) => (
             <Reveal as="li" key={k} delay={i * 40}>
               <span className="k">{k}</span>
-              <p>{v}</p>
+              <p>{v}{k === "Sentry" && <> <a href="#/numbers">See what it caught</a></>}</p>
             </Reveal>
           ))}
         </ul>

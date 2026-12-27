@@ -21,6 +21,8 @@ type Run = {
   tests?: { command?: string; before?: TestRun; after?: TestRun; note?: string };
   check?: { runtime: string; code: string };
   refused?: string[];
+  timing?: { firstWordMs: number; reportMs: number; asked: number; model: string };
+  traces?: { roast?: string; report?: string };
 };
 
 export type StageState = "todo" | "now" | "done" | "bad" | "skipped" | "unknown";
@@ -128,6 +130,8 @@ export function runReceipt(r: Run) {
       recordedEvents: times.length,
       note: "Span of retained log timestamps; not a total runtime or a benchmark.",
     },
+    report: r.timing ?? null,
+    traces: r.traces ?? null,
     stages: evidenceStages(r),
     artifacts: {
       textAvailable: recorded(r.roastText),

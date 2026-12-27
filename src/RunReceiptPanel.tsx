@@ -18,6 +18,21 @@ export function RunReceiptPanel({ receipt, onDownload }: { receipt: Receipt; onD
             <dd>{receipt.tests.afterFix ? "Ran before and after the fix. Both results are recorded." : "Ran once, before any change."}</dd>
           </div>
         )}
+        {receipt.report && (
+          <div>
+            <dt>Report</dt>
+            <dd>
+              First word after {(receipt.report.firstWordMs / 1000).toFixed(1)} s, finished in {(receipt.report.reportMs / 1000).toFixed(1)} s
+              {receipt.report.asked > 1 ? ", with a second model asked" : ""}
+            </dd>
+          </div>
+        )}
+        {receipt.traces && (
+          <div>
+            <dt>Sentry</dt>
+            <dd>{[receipt.traces.roast && `roast ${receipt.traces.roast.slice(0, 8)}`, receipt.traces.report && `report ${receipt.traces.report.slice(0, 8)}`].filter(Boolean).join(" · ")}</dd>
+          </div>
+        )}
         <div>
           <dt>Recorded log span</dt>
           <dd>
