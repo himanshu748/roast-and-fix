@@ -71,8 +71,8 @@ const call = (name: string, args = {}) => ({ name, args });
 
 test("the agent is only offered files it hasn't been shown", () => {
   const tools = toolsFor(alreadyGiven(CONTEXT));
-  assert.deepEqual(tools.map((t) => t.name), ["read_file", "grep", "submit_roast"]);
-  assert.deepEqual((tools[0].parameters.properties.path as any).enum, ["lib/a.js"]);
+  assert.deepEqual(tools.map((t) => t.name), ["read_files", "grep", "submit_roast"]);
+  assert.deepEqual((tools[0].parameters.properties.paths as any).items.enum, ["lib/a.js"]);
 });
 test("with every file already shown there is nothing left to read", () => {
   assert.deepEqual(toolsFor(alreadyGiven("== files\na.js\n== a.js\n1\n")).map((t) => t.name), ["grep", "submit_roast"]);
@@ -82,15 +82,27 @@ test("a file cut off with the message doesn't count as shown", () => {
   assert.ok(alreadyGiven(CONTEXT, true).files.has("README.md"));
 });
 test("a turn spent only on things it had is followed by the roast", async () => {
-  replies = [call("read_file", { path: "./index.js" }), submit("a.js")];
+  replies = [call("read_files", { paths: ["./index.js"] }), submit("a.js")];
   const got = await roastRepo({} as never, "https://github.com/a/b", "", CONTEXT);
   assert.equal(got.repeats, 1);
   assert.equal(got.turns, 2);
   assert.equal(asked[1].toolConfig.functionCallingConfig.mode, "ANY");
 });
 test("a file is offered once", async () => {
-  replies = [call("read_file", { path: "lib/a.js" }), submit("a.js")];
+  replies = [call("read_files", { paths: ["lib/a.js"] }), submit("a.js")];
   await roastRepo({ read: async () => "module.exports = 2" } as never, "https://github.com/a/b", "", CONTEXT);
-  assert.ok(asked[0].tools[0].functionDeclarations.some((t: any) => t.name === "read_file"));
-  assert.ok(!asked[1].tools[0].functionDeclarations.some((t: any) => t.name === "read_file"));
+  assert.ok(asked[0].tools[0].functionDeclarations.some((t: any) => t.name === "read_files"));
+  assert.ok(!asked[1].tools[0].functionDeclarations.some((t: any) => t.name === "read_files"));
+});
+test("files are read together, and once all of them are read the roast is next", async () => {
+  const context = "== files\na.js\nb.js\nc.js\n== a.js\n1\n";
+  replies = [call("read_files", { paths: ["b.js", "c.js"] }), submit("a.js"), submit("b.js")];
+  let tries = 0;
+  const got = await roastRepo({ read: async (p: string) => `text of ${p}` } as never, "https://github.com/a/b", "", context, "en", undefined, async () => (tries++ ? null : { why: "it breaks the tests", again: true }));
+  assert.equal(got.reads, 2);
+  assert.match(JSON.stringify(asked[1].contents), /text of b\.js.*text of c\.js/);
+  assert.deepEqual(asked[1].toolConfig.functionCallingConfig.allowedFunctionNames, ["submit_roast"]);
+  // Having to submit early doesn't cost the agent its second try at a refused fix.
+  assert.equal(got.result.fix?.path, "b.js");
+  assert.equal(got.turns, 3);
 });

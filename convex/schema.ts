@@ -38,11 +38,16 @@ export const check = v.object({ runtime: v.union(v.literal("node"), v.literal("p
 export const probeFields = {
   suite: v.union(v.literal("report"), v.literal("agent")),
   arm: v.union(v.literal("before"), v.literal("now")),
+  /** Which version of the experiment (server/experiment.ts). */
+  version: v.optional(v.number()),
   round: v.number(),
   model: v.string(),
   ms: v.number(),
   firstWordMs: v.optional(v.number()),
   asked: v.optional(v.number()),
+  /** False when the report was still unfinished after every try. */
+  whole: v.optional(v.boolean()),
+  restarts: v.optional(v.number()),
   turns: v.optional(v.number()),
   repeats: v.optional(v.number()),
   input: v.number(),

@@ -44,6 +44,8 @@ export type GeminiOptions = {
   note?: (msg: string) => unknown;
   /** Models already being asked. Each one asked here is added, so two calls side by side never ask the same model. */
   tried?: Set<string>;
+  /** Asked only when nobody else is left: a model that already broke off once on this answer. */
+  last?: string;
   /** Cancels the request and its body. */
   signal?: AbortSignal;
   /** Ask only these, in this order, and leave the remembered fast model alone. For controlled experiments. */
@@ -64,10 +66,11 @@ export async function gemini(
   key: string,
   method: "generateContent" | "streamGenerateContent",
   body: any,
-  { note = () => {}, tried, signal, only }: GeminiOptions = {},
+  { note = () => {}, tried, last: backup, signal, only }: GeminiOptions = {},
 ) {
   const live = (only ?? (await models(key))).filter((m) => !dead.has(m) && !tried?.has(m));
   const order = !only && sticky && live.includes(sticky) ? [sticky, ...live.filter((m) => m !== sticky)] : live;
+  if (backup && order.includes(backup)) order.push(...order.splice(order.indexOf(backup), 1));
   let last = "";
 
   // Free-tier latency swings from 2 seconds to over a minute per model. With no model known to be

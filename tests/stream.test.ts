@@ -60,9 +60,32 @@ test("a report that breaks off is written again by another model", async () => {
   assert.deepEqual(asked, ["slow", "fast"]);
 });
 
+test("a report that breaks off when everybody has been asked is asked for again", async () => {
+  // Round 3 of the live experiment: Flash said nothing, Flash-Lite stopped in the middle of a word and nobody was left to ask.
+  scripts = {
+    slow: [{ headersAt: 5, chunks: [[2000, "late"]] }],
+    fast: [{ headersAt: 1, chunks: [[5, "Modul"]], cutOff: true }, { headersAt: 1, chunks: [[5, "Modularity"], [8, " Overkill"]] }],
+  };
+  const got = await report();
+  assert.equal(got.text, "Modularity Overkill");
+  assert.deepEqual(asked, ["slow", "fast", "fast"]);
+  assert.deepEqual([got.complete, got.restarts], [true, 1]);
+});
+
+test("while a report is written again, the visitor keeps what was already there", async () => {
+  scripts = { slow: [{ headersAt: 1, chunks: [[5, "a long first half"]], cutOff: true }], fast: [{ headersAt: 1, chunks: [[400, "a"], [800, " long first half and the rest"]] }] };
+  const saved: string[] = [];
+  const got = await streamReport(input, async (t) => void saved.push(t), { hedgeMs: 5000, only: ["slow", "fast"] });
+  assert.deepEqual(saved, ["a long first half", "a long first half and the rest", "a long first half and the rest"].slice(0, saved.length));
+  assert.equal(got.text, "a long first half and the rest");
+});
+
 test("if the second try fails as well, what was written stays", async () => {
   scripts = { slow: [{ headersAt: 1, chunks: [[5, "half a rep"]], cutOff: true }], fast: [{ status: 503, headersAt: 1, chunks: [] }] };
-  assert.equal((await report(1000)).text, "half a rep");
+  scripts.slow.push({ status: 503, headersAt: 1, chunks: [] });
+  const got = await report(1000);
+  assert.equal(got.text, "half a rep");
+  assert.equal(got.complete, false);
 });
 
 test("a report nobody could write is an error", async () => {
@@ -70,15 +93,18 @@ test("a report nobody could write is an error", async () => {
   await assert.rejects(report(1000), /busy/);
 });
 
-test("losing models are cancelled", async () => {
+test("losing models are cancelled once the answer is in, not before", async () => {
   const signals: AbortSignal[] = [];
   const s: Script[] = [{ headersAt: 1, chunks: [[5000, "late"]] }, { headersAt: 1, chunks: [[5, "first"]] }];
-  const { talk } = await firstToSpeak(async (signal) => {
+  const { talk, stop } = await firstToSpeak(async (signal) => {
     signals.push(signal);
     return { model: `m${signals.length}`, res: await play(s[signals.length - 1], signal) };
   }, { hedgeMs: 20 });
   assert.equal(talk.model, "m2");
-  assert.deepEqual(signals.map((x) => x.aborted), [true, false]);
+  assert.deepEqual(signals.map((x) => x.aborted), [false, false]);
+  await talk.rest(async () => {});
+  stop();
+  assert.equal(signals[0].aborted, true);
 });
 
 test("events split inside a letter, and a last line with no line break, are read whole", () => {

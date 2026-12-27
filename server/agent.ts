@@ -26,6 +26,7 @@ const SYSTEM = `You are the Roast and Fix agent. A developer pasted a public Git
 roast_english: 4-6 punchy sentences, under 600 characters, so it reads in one go.
 score: 0-100 for code health. verdict: a 3-6 word headline.`;
 
+const TOGETHER = `\nEvery call sends this whole conversation again, so read everything you want in one read_files call.`;
 const HINDI = `\nAlso fill roast_hindi: the same roast in natural spoken Hindi written in Devanagari, under 600 characters.`;
 
 type Tool = { name: string; description: string; parameters: { type: string; properties: Record<string, unknown>; required?: string[] } };
@@ -39,6 +40,11 @@ const TOOLS: Tool[] = [
     name: "read_file",
     description: "Read one text file from the repo. Large files are cut at 12k characters.",
     parameters: { type: "OBJECT", properties: { path: { type: "STRING" } }, required: ["path"] },
+  },
+  {
+    name: "read_files",
+    description: "Read text files from the repo, all the ones you need in one call. Large files are cut at 12k characters.",
+    parameters: { type: "OBJECT", properties: { paths: { type: "ARRAY", items: { type: "STRING" } } }, required: ["paths"] },
   },
   {
     name: "grep",
@@ -87,11 +93,14 @@ type Part = { text?: string; functionCall?: { name: string; args: any }; functio
 type Content = { role: "user" | "model"; parts: Part[] };
 
 function describe(name: string, args: any) {
+  if (name === "read_files") return `Reading ${pathsOf(args).slice(0, 3).join(", ").slice(0, 90) || "files"}`;
   if (name === "read_file") return `Reading ${String(args?.path ?? "a file").slice(0, 80)}`;
   if (name === "grep") return `Searching for ${String(args?.pattern ?? "").slice(0, 40)}`;
   if (name === "list_files") return `Listing ${args?.dir ? String(args.dir).slice(0, 60) : "the repo"}`;
   return name;
 }
+
+const pathsOf = (args: any) => [args?.paths ?? args?.path ?? []].flat().map((p) => String(p).replace(/^\.\//, "")).slice(0, 5);
 
 function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
@@ -125,17 +134,23 @@ const UNREADABLE = /\.(png|jpe?g|gif|webp|ico|svg|woff2?|ttf|eot|mp[34]|wav|pdf|
 /**
  * The tools worth offering on this turn. Answering a repeat read with a short note made it cheap to
  * serve, but the model had still spent a whole turn asking. So what it already has isn't on offer:
- * no list_files once it holds the full list, and read_file only takes paths it hasn't seen.
+ * no list_files once it holds the full list, and only paths it hasn't seen can be read. Every turn
+ * sends the whole conversation again, so files are read together and not one a turn.
  */
 export function toolsFor(given: ReturnType<typeof alreadyGiven>) {
-  if (!given.fullList) return TOOLS;
-  const unread = given.list.filter((f) => !given.files.has(f) && !UNREADABLE.test(f));
-  return TOOLS.flatMap((t) => {
-    if (t.name === "list_files" || (t.name === "read_file" && !unread.length)) return [];
-    if (t.name !== "read_file" || unread.length > 60) return [t];
-    return [{ ...t, description: `${t.description} Only files you haven't been shown are listed.`, parameters: { ...t.parameters, properties: { path: { type: "STRING", enum: unread } } } }];
+  const tools = TOOLS.filter((t) => t.name !== "read_file");
+  if (!given.fullList) return tools;
+  const left = unread(given);
+  return tools.flatMap((t) => {
+    if (t.name === "list_files" || (t.name === "read_files" && !left.length)) return [];
+    if (t.name !== "read_files" || left.length > 60) return [t];
+    return [{ ...t, description: `${t.description} Only files you haven't been shown are listed.`, parameters: { ...t.parameters, properties: { paths: { type: "ARRAY", items: { type: "STRING", enum: left } } } } }];
   });
 }
+/** What the agent could do until Dec 27, kept for the before side of the experiment. */
+const OLD_TOOLS = TOOLS.filter((t) => t.name !== "read_files");
+
+const unread = (given: ReturnType<typeof alreadyGiven>) => given.list.filter((f) => !given.files.has(f) && !UNREADABLE.test(f));
 
 async function runTool(box: RoastSandbox, name: string, args: any): Promise<string> {
   switch (name) {
@@ -153,6 +168,10 @@ async function runTool(box: RoastSandbox, name: string, args: any): Promise<stri
       } catch (e) {
         return `Could not read ${path}: ${(e as Error).message}`;
       }
+    }
+    case "read_files": {
+      const texts = await Promise.all(pathsOf(args).map(async (path) => `== ${path}\n${await runTool(box, "read_file", { path })}`));
+      return texts.join("\n\n") || "No paths given";
     }
     case "grep": {
       const pattern = String(args?.pattern ?? "").replace(/'/g, "");
@@ -179,7 +198,7 @@ export async function roastRepo(
   tryFix: (fix: Fix) => Promise<Verdict> = async () => null,
   { only, offerAll = false, arm }: { only?: string[]; offerAll?: boolean; arm?: string } = {},
 ) {
-  const system = lang === "hi" ? SYSTEM + HINDI : SYSTEM;
+  const system = SYSTEM + (offerAll ? "" : TOGETHER) + (lang === "hi" ? HINDI : "");
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY is not set");
   let model = process.env.GEMINI_MODEL ?? "auto";
@@ -234,11 +253,14 @@ export async function roastRepo(
       };
       try {
         for (let turn = 0; turn < MAX_TURNS; turn++) {
-          // A turn that only asked for things it had is the last one it gets to spend that way.
-          const lastTurn = turn === MAX_TURNS - 1 || Date.now() - started > 4 * 60_000 || (wasted && !offerAll);
-          const tools = offerAll ? TOOLS : toolsFor(given);
+          // A turn that only asked for things it had is the last one it gets to spend that way, and an agent
+          // that has just read everything there is has no reason to look around for another turn.
+          const readAll = turn > 0 && given.fullList && !unread(given).length;
+          const lastTurn = turn === MAX_TURNS - 1 || Date.now() - started > 4 * 60_000;
+          const mustSubmit = lastTurn || (!offerAll && (wasted || readAll));
+          const tools = offerAll ? OLD_TOOLS : toolsFor(given);
           seen.turns++;
-          if (turn > 0) await onStep(lastTurn ? "The agent is writing the roast" : "The agent is thinking about what it found");
+          if (turn > 0) await onStep(mustSubmit ? "The agent is writing the roast" : "The agent is thinking about what it found");
           const data = await Sentry.startSpan(
             {
               op: "gen_ai.chat",
@@ -258,9 +280,10 @@ export async function roastRepo(
                 contents,
                 tools: [{ functionDeclarations: tools }],
                 toolConfig: {
-                  functionCallingConfig: lastTurn
+                  functionCallingConfig: mustSubmit
                     ? { mode: "ANY", allowedFunctionNames: ["submit_roast"] }
-                    : { mode: "AUTO" },
+                    : // Free text here is a turn with nothing in it, so a tool call is asked for.
+                      { mode: offerAll ? "AUTO" : "ANY" },
                 },
                 generationConfig: { temperature: 0.8 },
               }, { note: onStep, only });
@@ -354,17 +377,17 @@ export async function roastRepo(
                 },
               },
               async (span) => {
-                const path = String(args?.path ?? "").replace(/^\.\//, "");
+                const paths = pathsOf(args);
                 const dir = String(args?.dir ?? "").replace(/^\.?\/?$/, "");
                 const dupe =
-                  (name === "read_file" && given.files.has(path)) || (name === "list_files" && !dir && given.fullList);
+                  (/^read_files?$/.test(name) && paths.length > 0 && paths.every((p) => given.files.has(p))) || (name === "list_files" && !dir && given.fullList);
                 span.setAttribute("roast.tool.already_in_context", dupe);
                 if (dupe) {
                   seen.repeats++;
                   const out =
                     name === "list_files"
                       ? "The full file list is already in the first message. Use it."
-                      : `${path} is already in the first message, whole. Use that copy; it counts as read.`;
+                      : `${paths.join(", ")}: already in this conversation, whole. Use that copy; it counts as read.`;
                   span.setAttribute("gen_ai.tool.call.result", out);
                   return out;
                 }
@@ -373,10 +396,10 @@ export async function roastRepo(
                   (e: Error) => `Tool failed: ${e.message}`,
                 );
                 span.setAttribute("gen_ai.tool.call.result", out.slice(0, 1000));
-                if (name === "read_file") {
-                  seen.reads++;
+                if (/^read_files?$/.test(name)) {
+                  seen.reads += paths.length;
                   // Read whole, so it doesn't need reading again.
-                  if (!offerAll && !/^(Tool failed|Could not read|Refused)/.test(out) && !out.endsWith("…(cut)")) given.files.add(path);
+                  if (!offerAll && !/(^|\n)(Tool failed|Could not read|Refused)|…\(cut\)/.test(out)) for (const p of paths) given.files.add(p);
                 }
                 return out;
               },

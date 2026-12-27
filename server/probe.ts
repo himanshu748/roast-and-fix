@@ -7,12 +7,11 @@ import { HEDGE_MS, streamReport } from "./report";
  * once the old way and once the new way, one right after the other. Every probe is traced in Sentry
  * with roast.bench.arm set, so each point on the page has a trace behind it.
  */
-export const ROUNDS = 25;
 /** Slow days on the first one are what the experiment is about. The second is what the app falls back to. */
 const MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest"];
 
 export type Arm = "before" | "now";
-export type Probe = { model: string; ms: number; firstWordMs?: number; asked?: number; turns?: number; repeats?: number; input: number; output: number; traceId?: string };
+export type Probe = { model: string; ms: number; firstWordMs?: number; asked?: number; whole?: boolean; restarts?: number; turns?: number; repeats?: number; input: number; output: number; traceId?: string };
 
 const REPORT = {
   repoUrl: "https://github.com/jonschlinkert/sort-asc",
@@ -34,7 +33,7 @@ const REPORT = {
 /** before: wait on the first model for as long as it takes. now: ask a second one after 6 silent seconds. */
 export async function probeReport(arm: Arm): Promise<Probe> {
   const r = await streamReport(REPORT, async () => {}, { hedgeMs: arm === "before" ? Infinity : HEDGE_MS, only: MODELS, arm });
-  return { model: r.model, ms: r.totalMs, firstWordMs: r.firstWordMs, asked: r.asked, input: r.usage.input, output: r.usage.output, traceId: r.traceId };
+  return { model: r.model, ms: r.totalMs, firstWordMs: r.firstWordMs, asked: r.asked, whole: r.complete, restarts: r.restarts, input: r.usage.input, output: r.usage.output, traceId: r.traceId };
 }
 
 /** A small shop cart with a real bug, small enough to read and with more files than the agent is shown. */
@@ -68,7 +67,7 @@ const box = {
   },
 } as unknown as RoastSandbox;
 
-/** before: every tool on every turn, with a short note for a repeat. now: only what the agent hasn't got. */
+/** before: every tool on every turn, one file at a time, with a short note for a repeat. now: only what the agent hasn't got, read together. */
 export async function probeAgent(arm: Arm): Promise<Probe> {
   const started = Date.now();
   const r = await roastRepo(box, "https://github.com/example/tiny-cart", "== tests before any change: npm test, exit 0\n1 passed", CONTEXT, "en", undefined, undefined, {

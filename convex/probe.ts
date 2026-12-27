@@ -3,7 +3,8 @@
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { inOwnTrace, initSentry } from "../server/sentry";
-import { ROUNDS, probeAgent, probeReport, type Arm, type Probe } from "../server/probe";
+import { ROUNDS, VERSION } from "../server/experiment";
+import { probeAgent, probeReport, type Arm, type Probe } from "../server/probe";
 
 /** One round of the live experiment (server/probe.ts). Does nothing once enough rounds are in. */
 export const round = internalAction({
@@ -17,7 +18,7 @@ export const round = internalAction({
       for (const arm of order) {
         await inOwnTrace(async () => {
           const Sentry = initSentry();
-          await Sentry.startSpan({ op: "function", name: `probe ${suite}`, forceTransaction: true, attributes: { "roast.bench.arm": arm, "roast.bench.round": n + 1 } }, async (span) => {
+          await Sentry.startSpan({ op: "function", name: `probe ${suite}`, forceTransaction: true, attributes: { "roast.bench.arm": arm, "roast.bench.round": n + 1, "roast.bench.version": VERSION } }, async (span) => {
             let got: Probe | undefined;
             let error: string | undefined;
             try {
@@ -29,6 +30,7 @@ export const round = internalAction({
             await ctx.runMutation(internal.numbers.record, {
               suite,
               arm,
+              version: VERSION,
               round: n + 1,
               ...(got ?? { model: "", ms: 0, input: 0, output: 0, traceId: span.spanContext().traceId }),
               error,

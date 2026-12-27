@@ -89,8 +89,9 @@ export class Talk {
 
 /**
  * Asks one model. If it hasn't said a word after hedgeMs, or it fails, the next one is asked as well
- * and the first to speak wins. The slow one is only dropped once another has answered, so waiting is
- * never thrown away: if every model is slow, the least slow one still delivers.
+ * and the first to speak wins. Nobody is dropped before somebody has answered, so waiting is never
+ * thrown away: if every model is slow, the least slow one still delivers. The caller calls stop()
+ * when it has the whole answer, which cancels the models that lost.
  */
 export async function firstToSpeak(
   ask: (signal: AbortSignal) => Promise<Opened>,
@@ -106,7 +107,7 @@ export async function firstToSpeak(
       clearTimeout(timer);
       if (settled || running.length >= asks) return;
       const ctrl = new AbortController();
-      const mine = running.push(ctrl) - 1;
+      running.push(ctrl);
       open++;
       if (Number.isFinite(hedgeMs)) timer = setTimeout(next, hedgeMs);
       const at = Date.now();
@@ -120,8 +121,7 @@ export async function firstToSpeak(
             if (settled) return;
             settled = true;
             clearTimeout(timer);
-            running.forEach((c, i) => i !== mine && c.abort());
-            yes({ talk, asked: running.length, stop: () => ctrl.abort() });
+            yes({ talk, asked: running.length, stop: () => running.forEach((c) => c.abort()) });
           },
           (e: Error) => {
             open--;

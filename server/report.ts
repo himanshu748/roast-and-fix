@@ -16,6 +16,10 @@ export type Report = {
   totalMs: number;
   marks: Marks;
   asked: number;
+  /** False when every try broke off and the longest one was kept. */
+  complete: boolean;
+  /** How often it had to be written again. */
+  restarts: number;
   traceId?: string;
 };
 
@@ -66,16 +70,24 @@ export async function streamReport(
       let talk: Talk | undefined;
       let counted: Talk | undefined;
       let lastSave = 0;
+      let complete = false;
+      let restarts = 0;
       const save = async (raw: string, now = false) => {
         if (!now && Date.now() - lastSave < 350) return;
         lastSave = Date.now();
         await onChunk(clean(raw));
       };
-      // A report that breaks off halfway is written again by another model, once. If that fails too, the longer one stays.
-      for (let go = 0, whole = false; go < 2 && !whole; go++) {
+      // A report that breaks off is written again, by a model that hasn't been asked if there is one and by
+      // the same one if not. On Dec 27 the live experiment caught that second case: with everybody asked,
+      // the visitor was left with a report that stopped in the middle of a word.
+      for (let go = 0, whole = false; go < 3 && !whole; go++) {
+        const broke = talk?.model;
+        if (broke) tried.delete(broke);
+        let stop = () => {};
         try {
-          const won = await firstToSpeak((signal) => gemini(key, "streamGenerateContent", body, { tried, signal, only }), { hedgeMs });
+          const won = await firstToSpeak((signal) => gemini(key, "streamGenerateContent", body, { tried, last: broke, signal, only }), { hedgeMs });
           talk = won.talk;
+          stop = won.stop;
           asked += won.asked;
           firstWordMs ||= Date.now() - started;
           span.setAttributes({
@@ -87,19 +99,21 @@ export async function streamReport(
             "roast.report.headers_ms": talk.marks.headers,
             "roast.report.first_chunk_ms": talk.marks.chunk,
             "roast.report.first_word_ms": talk.marks.word,
-            "roast.report.hedged": asked > 1,
+            "roast.report.hedged": asked > go + 1,
           });
-          await talk.rest(save).catch((e) => {
-            won.stop();
-            throw e;
-          });
+          // What the visitor already has stays on screen until the new report has caught up with it.
+          await talk.rest(async (text) => void (text.length > best.length && (await save(text))));
           whole = true;
           if (!only) prefer(talk.model);
         } catch (e) {
           if (!talk) throw e; // nobody ever spoke
           Sentry.captureException(e);
+        } finally {
+          stop();
         }
         if (whole || talk.sse.text.length > best.length) best = talk.sse.text;
+        complete = whole;
+        restarts = go;
         span.setAttributes({ "roast.report.complete": whole, "roast.report.restarts": go });
         if (talk !== counted) {
           usage.input += talk.sse.usage.input;
@@ -123,6 +137,8 @@ export async function streamReport(
         totalMs: Date.now() - started,
         marks: talk!.marks,
         asked,
+        complete,
+        restarts,
         traceId: span.spanContext().traceId,
       };
     },

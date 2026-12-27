@@ -121,7 +121,7 @@ export default function NumbersPage() {
       </header>
 
       <section aria-labelledby="wait-h" className="panel numbers-panel">
-        <h2 id="wait-h">Seconds until the first word <span className="muted">{rounds} round{rounds === 1 ? "" : "s"}</span></h2>
+        <h2 id="wait-h">Seconds until the first word <span className="muted">{rounds < data.planned ? `round ${rounds} of ${data.planned} so far` : `${rounds} rounds`}</span></h2>
         {rounds ? (
           <>
             <dl className="versus-row">
@@ -131,22 +131,39 @@ export default function NumbersPage() {
             </dl>
             <Waits before={report.before} now={report.now} />
             <Rows data={data} />
+            <p className="muted numbers-note">
+              A second model was asked in {report.now.second} of {report.now.tried} rounds, which costs one more request.{" "}
+              {report.now.rewritten + report.before.rewritten > 0 && <>A model broke off halfway {report.now.rewritten + report.before.rewritten} time{report.now.rewritten + report.before.rewritten === 1 ? "" : "s"} and the report was written again. </>}
+              A report still unfinished after three tries counts as failed.
+            </p>
           </>
         ) : (
           <p className="body">The first round is running. This page fills in by itself.</p>
         )}
       </section>
 
+      <section aria-labelledby="caught-h" className="panel numbers-panel">
+        <h2 id="caught-h">What the experiment caught</h2>
+        <p className="body">
+          The first run of this experiment was stopped early. In its third round Flash said nothing, Flash-Lite took over and
+          broke off in the middle of a word, and nobody was left to ask, so the new code served half a report. Sentry
+          had it as one red span: trace e18e76d1. Now a model that breaks off can be asked again, and what you already
+          see stays on screen until the new text has caught up. Then the count went back to zero and the rounds above began.
+        </p>
+      </section>
+
       <section aria-labelledby="turn-h" className="panel numbers-panel">
-        <h2 id="turn-h">Asking for things it already has</h2>
+        <h2 id="turn-h">Paying for the same words twice</h2>
         <p className="muted">
-          The agent used to ask again for files it had been shown, and each ask cost a whole model turn. Now a file it
-          has seen isn't on offer. Same small repo, same model, {Math.min(agent.before.tried, agent.now.tried)} rounds.
+          The agent used to read one file a turn and sometimes asked for one it had been shown, and every turn sends the
+          whole conversation again. Now it reads files together and a file it has seen isn't on offer. Same small repo,
+          same model, {Math.min(agent.before.tried, agent.now.tried)} round{Math.min(agent.before.tried, agent.now.tried) === 1 ? "" : "s"}.
         </p>
         <dl className="versus-row">
           <Versus label="Repeat reads, all rounds" before={String(agent.before.repeats)} now={String(agent.now.repeats)} />
           <Versus label="Model turns per roast" before={per(agent.before.turns, ok(agent.before))} now={per(agent.now.turns, ok(agent.now))} />
           <Versus label="Tokens per roast, median" before={agent.before.tokens.toLocaleString("en")} now={agent.now.tokens.toLocaleString("en")} />
+          <Versus label="Failed" before={`${agent.before.failed} of ${agent.before.tried}`} now={`${agent.now.failed} of ${agent.now.tried}`} />
         </dl>
       </section>
 
