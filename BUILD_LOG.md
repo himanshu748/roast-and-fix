@@ -114,3 +114,14 @@ Built for Convex Build Break: started in Week 1 (Dec 14 to Dec 20, 2026), improv
 - Sign out checked in a browser with a made-up session: one sign out call, back on the home page, signed out.
 - The run page has a Save voice button, so the spoken roast can be kept as a sound file. Checked in a browser at phone and laptop size.
 - Took the spoken roast out: the player, the Save voice button, the Voice step and the AssemblyAI call. It was a gimmick next to the fix and its proof. The written roast stays, new runs make no audio and older runs open without it.
+
+## Dec 27, evening: the fix that needed fixing
+
+- A review of the Sentry post asked for harder numbers than one run before and one after. Going over the report's read loop for that turned up a bug: when the last model lost the race against the 20 second timer, its waiting read was dropped and a second one started, so the first chunk went to nobody. `npm run bench` shows it on 30 made-up schedules: 6 reports lost their beginning. Now each model has one reader (`server/stream.ts`).
+- The same loop called the first network chunk the first token. That chunk can hold metadata and no text. Headers, first chunk and first word are three numbers in Sentry now.
+- Put the old way and the new way next to each other on the live app, every two minutes, each call with its own trace. Round 3 had a great time and a red span: Flash silent, Flash-Lite broke off in the middle of a word and nobody was left to ask, because both had been asked. The page counted it as a success. Now a model that broke off can be asked again and an unfinished report counts as failed. Rounds 6 to 10 ran with that in.
+- The agent read one file a turn, and every turn sends the whole conversation again. It reads them together now, and what it has seen isn't on offer.
+- In the 10 rounds where Flash could be asked, half the reports began within 31 seconds the old way and 6.4 the new way, and the slowest took 154 against 8.2. The new way failed once in 10, the half report of round 3, and the old way was faster twice. Then the experiment had used up Flash's free quota for the day, so 14 more rounds only compared Flash-Lite with itself. They came out even and are counted apart. Every round is in `docs/experiment.md`. On the agent side, 19 rounds each: 4.0 model turns down to 2.3, a median of 5,834 tokens down to 3,177 and 12 repeat reads down to 0. Three runs failed on each side.
+- Sentry also has a trap I nearly fell into: `roast.report.first_word_ms` counts from the winning model's own request, so it leaves out the 6 seconds spent on the silent one. The numbers here use `gen_ai.response.time_to_first_token`, which counts from when the report was asked for.
+- `/walkthrough.mp4` on the site walks through the round 3 bug in 90 seconds, from the trace to the test.
+- Local checks: 63 tests, typecheck, build and a browser at phone and laptop size.

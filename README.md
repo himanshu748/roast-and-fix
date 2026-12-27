@@ -4,11 +4,12 @@ Paste a public GitHub repo. An agent clones it into a fresh Daytona sandbox, run
 
 - **Live app:** https://roast-and-fix-tau.vercel.app
 - **Measured, old way against new way:** https://roast-and-fix-tau.vercel.app/#/numbers
+- **Watch a bug go from trace to test, 90 seconds:** https://roast-and-fix-tau.vercel.app/walkthrough.mp4
 - **Check it without any keys:** `npm install && npm test && npm run bench`
 
-## Where each partner does its work
+## Where each part of the stack does its work
 
-| Partner | What breaks without it | Start reading at |
+| Technology | What breaks without it | Start reading at |
 | --- | --- | --- |
 | Convex | No live page, no pipeline, no experiment. Schema, queries, mutations, Node actions, scheduler, crons and custom JWT auth | `convex/schema.ts`, `convex/pipeline.ts`, `convex/crons.ts`, `convex/numbers.ts` |
 | Daytona | Nowhere safe to run a stranger's code. One sandbox per roast runs the repo's tests before and after the fix | `server/sandbox.ts`, `server/proof.ts` |
@@ -32,7 +33,7 @@ Paste a public GitHub repo. An agent clones it into a fresh Daytona sandbox, run
 
 **`npm run bench`** needs no keys. It plays the same 30 made-up schedules (healthy models, models that never answer, models that open a stream and then go quiet) to the two older read loops and to the one that ships. The version before this one lost the start of the report in 6 of the 30. This one loses none. The numbers are in [docs/bench-loops.md](docs/bench-loops.md) and the loops are in [scripts/bench.ts](scripts/bench.ts).
 
-**The live experiment** is `server/probe.ts` and `convex/probe.ts`. The same report and the same small repo went to the real models the old way and the new way, one right after the other, taking turns at going first. Its first run was stopped early: in round 3 the new code served half a report, Sentry showed why and the count went back to zero (`server/experiment.ts`). Every point on the [numbers page](https://roast-and-fix-tau.vercel.app/#/numbers) carries the id of its Sentry trace.
+**The live experiment** is `server/probe.ts` and `convex/probe.ts`. The same report and the same small repo went to the real models the old way and the new way, one right after the other, taking turns at going first. In the 10 rounds where Flash could be asked, the median wait for the first word went from 31 seconds to 6.4 and the slowest from 154 to 8.2. In round 3 the new code served half a report. Sentry showed why, it's fixed and it still counts as a failure here. All rounds, the ones left out and the reason are in [docs/experiment.md](docs/experiment.md). Every point on the [numbers page](https://roast-and-fix-tau.vercel.app/#/numbers) carries the id of its Sentry trace.
 
 ## Run it yourself
 

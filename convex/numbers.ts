@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { probeFields } from "./schema";
 import { percentile } from "../server/percentile";
-import { ROUNDS, VERSION } from "../server/experiment";
+import { VERSION, failed, split } from "../server/experiment";
 
 export const record = internalMutation({
   args: probeFields,
@@ -25,12 +25,11 @@ const spread = (ms: number[]) => (ms.length ? { n: ms.length, median: percentile
 export const get = query({
   args: {},
   handler: async (ctx) => {
-    const probes = (await ctx.db.query("probes").order("desc").take(400)).reverse().filter((p) => p.version === VERSION);
-    const side = (suite: string, arm: string) => probes.filter((p) => p.suite === suite && p.arm === arm);
-    const report = (arm: string) => {
-      const rows = side("report", arm);
-      // A report that never got finished is a failure, however quickly it began.
-      const ok = rows.filter((r) => !r.error && r.whole !== false);
+    const all = (await ctx.db.query("probes").order("desc").take(400)).reverse();
+    const { flash, without } = split(all.filter((p) => p.suite === "report"));
+    const report = (rounds: typeof flash, arm: string) => {
+      const rows = rounds.filter((p) => p.arm === arm);
+      const ok = rows.filter((r) => !failed(r));
       return {
         tried: rows.length,
         failed: rows.length - ok.length,
@@ -43,7 +42,7 @@ export const get = query({
       };
     };
     const agent = (arm: string) => {
-      const rows = side("agent", arm);
+      const rows = all.filter((p) => p.suite === "agent" && p.arm === arm && p.version === VERSION);
       const ok = rows.filter((r) => !r.error);
       const sum = (f: (r: (typeof ok)[number]) => number) => ok.reduce((n, r) => n + f(r), 0);
       return {
@@ -60,8 +59,10 @@ export const get = query({
     const over = roasts.filter((r) => r.status === "done" || r.status === "failed");
     const timed = roasts.flatMap((r) => (r.timing ? [r.timing.firstWordMs] : []));
     return {
-      planned: ROUNDS,
-      report: { before: report("before"), now: report("now") },
+      /** Rounds where Flash could be asked: the ones that test the wait. */
+      report: { before: report(flash, "before"), now: report(flash, "now") },
+      /** Rounds after its free quota was gone. Both sides ask Flash-Lite, so they should come out the same. */
+      without: { before: report(without, "before"), now: report(without, "now") },
       agent: { before: agent("before"), now: agent("now") },
       runs: {
         total: over.length,

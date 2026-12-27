@@ -96,6 +96,7 @@ export async function streamReport(
             // The first word a visitor can read. Response headers and the first network chunk are
             // recorded apart from it, because that chunk can hold metadata and no text.
             "gen_ai.response.time_to_first_token": firstWordMs / 1000,
+            // These three count from the winning model's own request, not from when the report was asked for.
             "roast.report.headers_ms": talk.marks.headers,
             "roast.report.first_chunk_ms": talk.marks.chunk,
             "roast.report.first_word_ms": talk.marks.word,

@@ -99,14 +99,15 @@ function Rows({ data }: { data: Data }) {
   );
 }
 
-const p = (s: Spread, k: "median" | "p95") => (s ? secs(s[k]) : "…");
+const p = (s: Spread, k: "median" | "worst") => (s ? secs(s[k]) : "…");
 const per = (total: number, n: number) => (n ? (total / n).toFixed(1) : "…");
 
 export default function NumbersPage() {
   const data = useLiveQuery(api.numbers.get, {});
   if (!data) return <main className="numbers-page"><p className="body">Fetching the numbers…</p></main>;
-  const { report, agent, runs } = data;
+  const { report, without, agent, runs } = data;
   const rounds = Math.min(report.before.tried, report.now.tried);
+  const slower = report.now.dots.filter((d) => d.ms > (report.before.dots.find((b) => b.round === d.round)?.ms ?? Infinity)).length;
   const ok = (s: { tried: number; failed: number }) => s.tried - s.failed;
   return (
     <main className="numbers-page">
@@ -121,20 +122,27 @@ export default function NumbersPage() {
       </header>
 
       <section aria-labelledby="wait-h" className="panel numbers-panel">
-        <h2 id="wait-h">Seconds until the first word <span className="muted">{rounds < data.planned ? `round ${rounds} of ${data.planned} so far` : `${rounds} rounds`}</span></h2>
+        <h2 id="wait-h">Seconds until the first word <span className="muted">{rounds} rounds each</span></h2>
         {rounds ? (
           <>
             <dl className="versus-row">
               <Versus label="Half of them within" before={p(report.before.firstWord, "median")} now={p(report.now.firstWord, "median")} />
-              <Versus label="95 in 100 within" before={p(report.before.firstWord, "p95")} now={p(report.now.firstWord, "p95")} />
+              <Versus label="Slowest" before={p(report.before.firstWord, "worst")} now={p(report.now.firstWord, "worst")} />
+              <Versus label="Whole report, median" before={p(report.before.done, "median")} now={p(report.now.done, "median")} />
               <Versus label="Failed" before={`${report.before.failed} of ${report.before.tried}`} now={`${report.now.failed} of ${report.now.tried}`} />
             </dl>
             <Waits before={report.before} now={report.now} />
             <Rows data={data} />
             <p className="muted numbers-note">
-              A second model was asked in {report.now.second} of {report.now.tried} rounds, which costs one more request.{" "}
-              {report.now.rewritten + report.before.rewritten > 0 && <>A model broke off halfway {report.now.rewritten + report.before.rewritten} time{report.now.rewritten + report.before.rewritten === 1 ? "" : "s"} and the report was written again. </>}
-              A report still unfinished after three tries counts as failed.
+              The new way is not always faster: in {slower} of these {rounds} rounds the old way got there first. A second model
+              was asked in {report.now.second} of {report.now.tried}, which costs one more request. The {report.now.failed === 1 ? "one that failed is" : `${report.now.failed} that failed include`} round
+              3, half a report, and that bug is fixed since.
+            </p>
+            <p className="muted numbers-note">
+              This was meant to run longer. After these {rounds} rounds the experiment had used up Flash's free quota for the day,
+              so both sides could only ask Flash-Lite. {without.now.tried} more rounds ran like that and they are left out above, because
+              they can't test a silent Flash. As a check they come out even: median {p(without.before.firstWord, "median")} before
+              and {p(without.now.firstWord, "median")} now, with {without.before.failed} and {without.now.failed} failed.
             </p>
           </>
         ) : (
@@ -145,11 +153,12 @@ export default function NumbersPage() {
       <section aria-labelledby="caught-h" className="panel numbers-panel">
         <h2 id="caught-h">What the experiment caught</h2>
         <p className="body">
-          The first run of this experiment was stopped early. In its third round Flash said nothing, Flash-Lite took over and
+          In round 3 Flash said nothing, Flash-Lite took over and
           broke off in the middle of a word, and nobody was left to ask, so the new code served half a report. Sentry
           had it as one red span: trace e18e76d1. Now a model that breaks off can be asked again, and what you already
-          see stays on screen until the new text has caught up. Then the count went back to zero and the rounds above began.
+          see stays on screen until the new text has caught up. Rounds 6 to {rounds} ran with that fix in.
         </p>
+        <video className="walk" controls preload="none" playsInline poster="/walkthrough.jpg" src="/walkthrough.mp4" aria-label="A 90 second walkthrough of this bug, from the Sentry trace to the test. No speech, captions on screen." />
       </section>
 
       <section aria-labelledby="turn-h" className="panel numbers-panel">
@@ -169,8 +178,8 @@ export default function NumbersPage() {
 
       <Section eyebrow="Real roasts" title={<>What the app <em>has done so far.</em></>}>
         <dl className="numbers wide">
-          <div><dt>finished runs</dt><dd>{runs.total}</dd></div>
-          <div><dt>failed runs</dt><dd>{runs.failed}</dd></div>
+          <div><dt>runs</dt><dd>{runs.total}</dd></div>
+          <div><dt>of them failed</dt><dd>{runs.failed}</dd></div>
           <div><dt>fixes made</dt><dd>{runs.fixed}</dd></div>
           <div><dt>fixes it refused</dt><dd>{runs.refused}</dd></div>
           <div><dt>fixes proved broken, then working</dt><dd>{runs.proved}</dd></div>

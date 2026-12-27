@@ -13,15 +13,15 @@
 - **Auth:** WorkOS
 - **AI models:** gemini-flash-lite-latest, gemini-flash-latest (fallback)
 - **Started:** 2026-12-16T09:07:31Z
-- **Last updated:** 2026-12-27T01:45:00Z
+- **Last updated:** 2026-12-27T15:25:00Z
 
 ## Partner evidence
 
-- **Convex:** realtime roasts table, pipeline action, scheduled Entire poller, stale-run cron (`convex/schema.ts`, `convex/roasts.ts`, `convex/pipeline.ts`, `convex/crons.ts`)
+- **Convex:** realtime roasts table, pipeline action, scheduled Entire poller, stale-run cron and the live old against new experiment with its public numbers page (`convex/schema.ts`, `convex/roasts.ts`, `convex/pipeline.ts`, `convex/crons.ts`, `convex/probe.ts`, `convex/numbers.ts`)
 - **WorkOS:** AuthKit sign-in, verified by Convex as a JWT (`convex/auth.config.ts`, `src/main.tsx`, `package.json`)
 - **Daytona:** one throwaway sandbox per roast that clones the repo, runs its tests before and after the fix and refuses a fix that breaks them (`server/sandbox.ts`, `server/proof.ts`, `package.json`)
 - **Entire:** pushes the repo and the fix to a native repo, opens a Change, reads the review gates (`server/entire.ts`, `convex/pipeline.ts`)
-- **Sentry:** agent tracing with gen_ai spans plus error capture, server and client (`server/sentry.ts`, `src/main.tsx`, `package.json`)
+- **Sentry:** agent tracing with gen_ai spans plus error capture, server and client. The report span records headers, first chunk and first word apart, and whether the report was finished. A trace of the live experiment found a bug the numbers had hidden (`server/sentry.ts`, `server/report.ts`, `server/agent.ts`, `convex/probe.ts`, `src/main.tsx`, `package.json`)
 
 ## Log
 
@@ -93,3 +93,9 @@ Two more things that run showed. Signing out ended on a WorkOS error page; it no
 ### 2026-12-27 - 8749f07
 
 Took out the spoken roast. The player, the Save voice button, the Voice step and the AssemblyAI call are gone (`src/RoastView.tsx`, `src/App.tsx`, `convex/pipeline.ts`), so AssemblyAI is off the partner stack above. The written roast stays and older runs still open. The run now has four steps: sandbox, roast, report, fix.
+
+### 2026-12-27 - 9cbfcf2 to 70264b3
+
+The report no longer waits on a silent model: after 6 seconds a second one is asked as well and the first to speak wins (`server/stream.ts`, `server/report.ts`). That replaced a loop that could lose the start of a report, which `npm run bench` reproduces without any keys (`scripts/bench.ts`, `docs/bench-loops.md`). The first word a visitor can read is measured apart from response headers and empty chunks. The old and the new way run side by side on the live app, every call with its own Sentry trace, on a public page (`convex/probe.ts`, `convex/numbers.ts`, `src/NumbersPage.tsx`). In round 3 a trace showed the new code serving half a report, so a model that breaks off can be asked again and an unfinished report counts as a failure. The agent reads files together and is only offered files it hasn't seen (`server/agent.ts`). Checked with 63 local tests, a typecheck, a build and a browser at phone and laptop size.
+
+In the 10 rounds where Flash could be asked, half the reports began within 31 seconds the old way and 6.4 the new way, and the slowest took 154 against 8.2. The new way failed once in 10, the half report of round 3, and the old way was faster twice. Then the experiment had used up Flash's free quota for the day, so 14 more rounds only compared Flash-Lite with itself. They came out even and are counted apart. Every round is in `docs/experiment.md`. On the agent side, 19 rounds each: 4.0 model turns down to 2.3, a median of 5,834 tokens down to 3,177 and 12 repeat reads down to 0. Three runs failed on each side.

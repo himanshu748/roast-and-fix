@@ -523,6 +523,7 @@ code, pre, .burn, .burn-code, .repo, .vrepo, .real h2 { font-variant-ligatures: 
 .numbers.wide { grid-template-columns: repeat(5, 1fr); }
 .versus-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 20px 0; margin: 20px 0 26px; }
 .numbers-panel p.numbers-note { margin: 18px 0 0; max-width: 62ch; }
+.walk { display: block; width: 100%; max-width: 860px; aspect-ratio: 16 / 9; margin-top: 22px; border-radius: 16px; border: 1px solid var(--line2); background: #0a0807; }
 .numbers-panel p.body { margin: 0; max-width: 62ch; }
 .versus { border-top: 1px solid var(--line); padding: 16px 16px 0 0; }
 .versus dt { color: var(--dim); font-size: 0.86rem; }
