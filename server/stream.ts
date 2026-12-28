@@ -11,7 +11,7 @@ export type Usage = { input: number; output: number };
 export type Marks = { headers: number; chunk: number; word: number };
 export type Opened = { res: Response; model: string };
 
-/** Gemini's server-sent events, parsed from chunks that can break anywhere, even inside a letter. */
+/** Internal report server-sent events, parsed from chunks that can break anywhere, even inside a letter. */
 export class SseText {
   text = "";
   finish = "";
@@ -113,7 +113,7 @@ export async function firstToSpeak(
       const at = Date.now();
       ask(ctrl.signal)
         .then(async ({ res, model }) => {
-          if (!res.ok || !res.body) throw new Error(`Gemini stream ${res.status}: ${(await res.text()).slice(0, 300)}`);
+          if (!res.ok || !res.body) throw new Error(`Model stream ${res.status}: ${(await res.text()).slice(0, 300)}`);
           return new Talk(model, res.body.getReader(), at).firstWord();
         })
         .then(

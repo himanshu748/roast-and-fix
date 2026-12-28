@@ -3,6 +3,7 @@
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { inOwnTrace, initSentry } from "../server/sentry";
+import { usingGroq } from "../server/llm";
 import { ROUNDS, VERSION } from "../server/experiment";
 import { probeAgent, probeReport, type Arm, type Probe } from "../server/probe";
 
@@ -10,6 +11,8 @@ import { probeAgent, probeReport, type Arm, type Probe } from "../server/probe";
 export const round = internalAction({
   args: {},
   handler: async (ctx) => {
+    // These rounds compare historical Gemini models; do not mix Groq results into their dataset.
+    if (usingGroq()) return;
     for (const [suite, probe] of [["report", probeReport], ["agent", probeAgent]] as const) {
       const n: number = await ctx.runQuery(internal.numbers.rounds, { suite });
       if (n >= ROUNDS) continue;

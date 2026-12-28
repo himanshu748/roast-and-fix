@@ -24,7 +24,7 @@ const SAMPLES = ["jonschlinkert/is-odd", "expressjs/cors", "tj/commander.js"];
 
 const STEPS = [
   ["Sandbox", "A fresh Daytona sandbox clones your repo and runs its own install, tests and lint. Nothing runs on our servers."],
-  ["Roast", "A Gemini agent reads the code with real tools, then writes a roast about this repo, not a template."],
+  ["Roast", "An AI agent reads the code with real tools, then writes a roast about this repo, not a template."],
   ["Report", "The agent designs your report in OpenUI Lang. It streams in as live UI, a different screen for every repo."],
   ["Fix", "The repo's own tests run before and after the fix, and a fix that breaks them never ships. The rest goes to Entire, where review agents score it."],
 ] as const;

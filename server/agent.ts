@@ -1,6 +1,6 @@
 import { Sentry } from "./sentry";
 import type { RoastSandbox } from "./sandbox";
-import { gemini } from "./gemini";
+import { askModel, modelKey, providerName, defaultModel } from "./llm";
 import type { Change, Fix } from "./proof";
 
 const AGENT = "Roast and Fix agent";
@@ -199,9 +199,8 @@ export async function roastRepo(
   { only, offerAll = false, arm }: { only?: string[]; offerAll?: boolean; arm?: string } = {},
 ) {
   const system = SYSTEM + (offerAll ? "" : TOGETHER) + (lang === "hi" ? HINDI : "");
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error("GEMINI_API_KEY is not set");
-  let model = process.env.GEMINI_MODEL ?? "auto";
+  const key = modelKey();
+  let model = defaultModel();
   const usage = { input: 0, output: 0 };
   const shown = context.slice(0, 24_000);
   const given = alreadyGiven(shown, shown.length < context.length);
@@ -225,7 +224,7 @@ export async function roastRepo(
         "gen_ai.operation.name": "invoke_agent",
         "gen_ai.agent.name": AGENT,
         "gen_ai.request.model": model,
-        "gen_ai.provider.name": "gcp.gemini",
+        "gen_ai.provider.name": providerName(),
         "gen_ai.input.messages": JSON.stringify([{ role: "user", parts: [{ type: "text", content: repoUrl }] }]),
       },
     },
@@ -268,14 +267,14 @@ export async function roastRepo(
               attributes: {
                 "gen_ai.operation.name": "chat",
                 "gen_ai.request.model": model,
-                "gen_ai.provider.name": "gcp.gemini",
+                "gen_ai.provider.name": providerName(),
                 "gen_ai.agent.name": AGENT,
                 "gen_ai.system_instructions": system,
                 "gen_ai.tool.definitions": JSON.stringify(tools.map((t) => ({ name: t.name, description: t.description }))),
               },
             },
             async (span) => {
-              const call = await gemini(key, "generateContent", {
+              const call = await askModel(key, "generateContent", {
                 systemInstruction: { parts: [{ text: system }] },
                 contents,
                 tools: [{ functionDeclarations: tools }],
@@ -293,7 +292,7 @@ export async function roastRepo(
               // The agent span was opened before the fallback picked a model, so it said "gemini-flash"
               // while every chat under it ran on something else. Keep it honest.
               agentSpan.setAttributes({ "gen_ai.request.model": model, "gen_ai.response.model": model });
-              if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
+              if (!res.ok) throw new Error(`${providerName() === "groq" ? "Groq" : "Gemini"} ${res.status}: ${(await res.text()).slice(0, 300)}`);
               const json = (await res.json()) as any;
               const inTok = json.usageMetadata?.promptTokenCount ?? 0;
               const outTok = (json.usageMetadata?.candidatesTokenCount ?? 0) + (json.usageMetadata?.thoughtsTokenCount ?? 0);
@@ -420,7 +419,7 @@ export async function roastRepo(
   );
 }
 
-const CHECK_SYSTEM = `You prove that a code fix works. You get one file before and after the fix. Write one short script that runs the code, passes on the new version and fails on the old one.
+const CHECK_SYSTEM = `You prove that a code fix works. You get one file before and after the fix. Write one short script that runs the code, passes on the new version and fails on the old one. The same script is run twice in different snapshots, each containing exactly one version of the file. Assert only the expected fixed behavior; do not load or simulate an old version, compare two imports, or assert the opposite condition in the same script.
 JavaScript: CommonJS, run with node from the repo root. Load the code with require(process.cwd() + "/path/to/file") and use node:assert. Python: run with python3 from the repo root, import the module and use assert.
 Use the exact input that was broken before. Never read the source file's text, never use the network, and use nothing but the standard library and the repo itself. Keep it under 20 lines.
 Also give a summary: one plain sentence that says what the new version does differently and why it matters, for a developer who sees only that line. No thinking out loud.`;
@@ -431,8 +430,7 @@ export async function writeCheck(
   explanation: string,
   last?: { code: string; why: string },
 ): Promise<{ code: string; summary?: string; usage: { input: number; output: number } }> {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error("GEMINI_API_KEY is not set");
+  const key = modelKey();
   const ask = `File: ${change.path}\nWhat the fix does: ${explanation}\n\n== old version\n${change.old}\n\n== new version\n${change.next}${
     last ? `\n\nYour last script was turned down: ${last.why}\n\n== last script\n${last.code}` : ""
   }`;
@@ -440,17 +438,17 @@ export async function writeCheck(
     {
       op: "gen_ai.chat",
       name: "chat check",
-      attributes: { "gen_ai.operation.name": "chat", "gen_ai.provider.name": "gcp.gemini", "gen_ai.agent.name": AGENT, "roast.check.retry": Boolean(last) },
+      attributes: { "gen_ai.operation.name": "chat", "gen_ai.provider.name": providerName(), "gen_ai.agent.name": AGENT, "roast.check.retry": Boolean(last) },
     },
     async (span) => {
-      const { res, model } = await gemini(key, "generateContent", {
+      const { res, model } = await askModel(key, "generateContent", {
         systemInstruction: { parts: [{ text: CHECK_SYSTEM }] },
         contents: [{ role: "user", parts: [{ text: ask }] }],
         tools: [{ functionDeclarations: [{ name: "submit_check", description: "Submit the script.", parameters: { type: "OBJECT", properties: { code: { type: "STRING" }, summary: { type: "STRING" } }, required: ["code", "summary"] } }] }],
         toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["submit_check"] } },
         generationConfig: { temperature: 0.2 },
       });
-      if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      if (!res.ok) throw new Error(`${providerName() === "groq" ? "Groq" : "Gemini"} ${res.status}: ${(await res.text()).slice(0, 300)}`);
       const json = (await res.json()) as any;
       const usage = {
         input: json.usageMetadata?.promptTokenCount ?? 0,

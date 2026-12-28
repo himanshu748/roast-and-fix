@@ -1,5 +1,5 @@
 import { Sentry } from "./sentry";
-import { gemini, prefer } from "./gemini";
+import { askModel, prefer, modelKey, providerName } from "./llm";
 import { OPENUI_REPORT_PROMPT } from "./openuiPrompt";
 import { firstToSpeak, type Marks, type Talk, type Usage } from "./stream";
 
@@ -36,8 +36,7 @@ export async function streamReport(
   onChunk: (textSoFar: string) => Promise<unknown>,
   { hedgeMs = HEDGE_MS, only, arm }: { hedgeMs?: number; only?: string[]; arm?: string } = {},
 ): Promise<Report> {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error("GEMINI_API_KEY is not set");
+  const key = modelKey();
   const language = input.lang === "hi" ? "Hindi (Devanagari)" : "English";
   const noFix = (input.roast as { fix?: unknown } | null)?.fix ? "" : "\n\nNo fix shipped this time. Leave the Fix block out.";
   const user = `Language: ${language}\nRepo: ${input.repoUrl}\n\nRoast data (JSON):\n${JSON.stringify(input.roast).slice(0, 8000)}\n\nCheck output:\n${input.checks.slice(-3000)}${noFix}`;
@@ -53,7 +52,7 @@ export async function streamReport(
       name: "chat report",
       attributes: {
         "gen_ai.operation.name": "chat",
-        "gen_ai.provider.name": "gcp.gemini",
+        "gen_ai.provider.name": providerName(),
         "gen_ai.agent.name": "Roast and Fix report designer",
         "gen_ai.request.stream": true,
         "gen_ai.input.messages": JSON.stringify([{ role: "user", parts: [{ type: "text", content: user.slice(0, 2000) }] }]),
@@ -85,7 +84,7 @@ export async function streamReport(
         if (broke) tried.delete(broke);
         let stop = () => {};
         try {
-          const won = await firstToSpeak((signal) => gemini(key, "streamGenerateContent", body, { tried, last: broke, signal, only }), { hedgeMs });
+          const won = await firstToSpeak((signal) => askModel(key, "streamGenerateContent", body, { tried, last: broke, signal, only }), { hedgeMs });
           talk = won.talk;
           stop = won.stop;
           asked += won.asked;

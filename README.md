@@ -23,7 +23,7 @@ Paste a public GitHub repo. An agent clones it into a fresh Daytona sandbox, run
 1. **Sign in** with WorkOS AuthKit. Convex verifies the WorkOS JWT (`convex/auth.config.ts`).
 2. **Start a roast** (`convex/roasts.ts`). The mutation checks the URL, limits each user to 2 running roasts and schedules the pipeline.
 3. **Daytona sandbox** (`server/sandbox.ts`, Daytona SDK v2). Shallow clone, language census, install, pyflakes, TODO count and one run of the repo's own tests (npm, pytest or go). The sandbox is deleted when the run ends.
-4. **Agent** (`server/agent.ts`). A Gemini model with four tools (`list_files`, `read_files`, `grep`, `submit_roast`) reads the code, all the files it wants in one call, writes the roast and returns one single-file fix.
+4. **Agent** (`server/agent.ts`). A model (Gemini by default, or Groq) with four tools (`list_files`, `read_files`, `grep`, `submit_roast`) reads the code, all the files it wants in one call, writes the roast and returns one single-file fix.
 5. **Proof** (`server/proof.ts`). The fix is applied in the sandbox and the tests run again. A fix that breaks them, changes nothing useful or rewrites a link is undone and refused, and the agent gets one more try with the reason. For a code fix the agent is asked for a small check, shown only when it fails on the old code and passes on the new.
 6. **Report** (`server/report.ts`, `src/openui/library.tsx`). A second model call writes the report in OpenUI Lang using a small Roast and Fix component library (Verdict, Roast, StatRow, IssueList, Fix, Callout, Tags). It streams into Convex and the browser renders it with OpenUI's `Renderer` while it is still being written, so each repo gets the screen that fits it. If a model says nothing for 6 seconds a second one is asked as well and the first to speak wins (`server/stream.ts`). A report that breaks off halfway is written again while what the visitor already has stays on screen. The run page around it wipes the old code into the fixed code (`src/Burn.tsx`). The system prompt is generated from the library by `scripts/gen-openui-prompt.tsx`.
 7. **Entire** (`server/entire.ts`). The sandbox pushes a snapshot branch and a fix branch to an Entire-native repo, opens a Change with auto-merge on, and Convex polls its mergeability while Entire's free Code review and Slop review agents run.
@@ -42,6 +42,8 @@ npm install
 npx convex dev            # creates a dev deployment and writes VITE_CONVEX_URL to .env.local
 npm run dev
 ```
+
+To switch the live agent, report and proof generation to Groq, configure the server-side Convex environment with `LLM_PROVIDER=groq`, `GROQ_API_KEY`, and optionally `GROQ_MODEL` (defaults to GPT-OSS 120B with 20B fallback). Verify the account/model quota before enabling; never put the API key in the browser. Existing saved reports retain their historical model evidence.
 
 Convex environment variables: `DAYTONA_API_KEY`, `GEMINI_API_KEY` (optional `GEMINI_MODEL`), `WORKOS_CLIENT_ID`, `SENTRY_DSN`, `ENTIRE_SA_SECRET`, `ENTIRE_SA_ID`, `ENTIRE_PROJECT`, `ENTIRE_REPO`.
 
